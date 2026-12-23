@@ -16,7 +16,9 @@
   const toastEl = document.getElementById('toast');
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
-  const TABS = [['home', '공주단', 'home'], ['log', '기록', 'log'], ['roulette', '룰렛', 'wheel'], ['diary', '다이어리', 'diary'], ['me', '내 카드', 'card']];
+  /* 매일 하는 '기록'을 가운데 핀쿠션 버튼으로. 룰렛은 기록 화면과 홈에서 들어가요 */
+  const TABS = [['home', '공주단', 'home'], ['gallery', '갤러리', 'gallery'], ['log', '기록', 'plus'], ['diary', '다이어리', 'diary'], ['me', '내 카드', 'card']];
+  const FULLS = [20, 30, 55, 80, 100];
   const VIS = {
     public: { ko: '전체공개', en: 'Public', desc: '모든 포만공주가 내 카드를 구경할 수 있어요' },
     friends: { ko: '친구공개', en: 'Friends', desc: '초대한 공주단 친구만 내 카드를 봐요' },
@@ -36,7 +38,7 @@
   /* ---------- 상태 ---------- */
   const blankDraft = () => ({ name: '', gender: 'f', hair: D.HAIRS[0], theme: 'gingham', cur: '', goal: '', vis: 'friends' });
   function defaults() {
-    return { profile: null, logs: {}, diary: [], lastSeen: null, club: [], pending: [], authMode: 'signup', busy: false, gallery: [], gallerySort: 'new', galleryLoading: false, room: null, roomArm: false, delArm: false, myStats: null, demoHearts: {}, reportArm: false, demoReported: {}, screen: 'loading', meal: '점심', pick: 55, diaryTab: 'me', diaryMode: 'acro', spinDeg: 0, spinResult: null, resetArm: false, draft: blankDraft() };
+    return { profile: null, logs: {}, diary: [], lastSeen: null, club: [], pending: [], authMode: 'signup', busy: false, gallery: [], gallerySort: 'new', galleryLoading: false, room: null, roomArm: false, delArm: false, myStats: null, demoHearts: {}, reportArm: false, demoReported: {}, sheet: null, obStep: 1, screen: 'loading', meal: '점심', pick: 55, diaryTab: 'me', diaryMode: 'acro', spinDeg: 0, spinResult: null, resetArm: false, draft: blankDraft() };
   }
   function load() {
     try {
@@ -66,6 +68,9 @@
     }
     if (q.get('tab') && D.FRIENDS.some((f) => f.id === q.get('tab'))) S.diaryTab = q.get('tab');
     if (q.get('spin') && D.MENU[Number(q.get('spin'))]) S.spinResult = Number(q.get('spin'));
+    if (q.get('sheet') && S.profile) { const k = dayKey(); const l = S.logs[k] || []; if (l.length) S.sheet = { ...l[l.length - 1], i: l.length - 1, k }; }
+    if (q.get('step')) S.obStep = Math.min(3, Math.max(1, Number(q.get('step')) || 1));
+    if (q.get('solo') && DEMO) S.solo = true;
     const h = location.hash.slice(1);
     if (q.get('room')) S.room = { id: String(q.get('room')), from: 'gallery', stats: null };
     if (['title', 'onboard', 'home', 'log', 'roulette', 'diary', 'me', 'gallery', 'room'].includes(h)) S.screen = h;
@@ -79,7 +84,7 @@
     const { profile, logs, diary, lastSeen } = S;
     try { localStorage.setItem(KEY, JSON.stringify({ profile, logs, diary, lastSeen })); } catch (e) { /* 저장 공간 없음: 무시 */ }
   }
-  function go(screen, extra = {}) { S = { ...S, roomArm: false, delArm: false, reportArm: false, ...extra, screen, resetArm: false }; render(); }
+  function go(screen, extra = {}) { S = { ...S, roomArm: false, delArm: false, reportArm: false, sheet: null, ...extra, screen, resetArm: false }; render(); }
 
   /* ---------- 계산 ---------- */
   function bestOf(p) {
@@ -146,7 +151,7 @@
       logs, hearts: Math.max(0, Math.round(Number(f.hearts)) || 0)
     };
   }
-  const friends = () => (CLOUD ? S.club : D.FRIENDS);
+  const friends = () => (CLOUD ? S.club : S.solo ? [] : D.FRIENDS);
   const members = () => [me(), ...friends()];
   const rarity = (m) => (m.streak >= 7 ? 'UR' : m.streak >= 3 ? 'SR' : 'R');
   function status(m, b) {
@@ -195,8 +200,12 @@ ${foot}
   function appHeader() {
     return `<header class="apphead"><button class="apphead__logo script" data-act="toTitle" aria-label="타이틀 화면으로">Poman Princess</button><span class="label apphead__day">Day ${dayCount()}</span></header>`;
   }
+  /* 지금 화면이 어느 탭에 속하는지: 공주의 방은 들어온 곳, 룰렛은 기록 */
+  const activeTab = () => (S.screen === 'room' ? (S.room && S.room.from === 'gallery' ? 'gallery' : 'home') : S.screen === 'roulette' ? 'log' : S.screen);
   function tabbar() {
-    return `<nav class="tabbar" aria-label="메뉴">${stitch('tabbar__stitch')}<div class="tabbar__row">${TABS.map(([id, label, ic]) => `<button class="tab${S.screen === id ? ' is-on' : ''}" data-act="tab" data-val="${id}"${S.screen === id ? ' aria-current="page"' : ''}><span class="tab__ic">${A.icon(ic)}</span><span>${label}</span></button>`).join('')}</div></nav>`;
+    const on = activeTab();
+    const badge = (id) => (id === 'home' && S.pending.length ? `<i class="tab__badge" aria-label="새 신청 ${S.pending.length}건">${S.pending.length}</i>` : '');
+    return `<nav class="tabbar" aria-label="메뉴">${stitch('tabbar__stitch')}<div class="tabbar__row">${TABS.map(([id, label, ic]) => `<button class="tab${id === 'log' ? ' tab--fab' : ''}${on === id ? ' is-on' : ''}" data-act="tab" data-val="${id}"${on === id ? ' aria-current="page"' : ''}><span class="tab__ic">${A.icon(ic, id === 'log' ? 26 : 22)}${badge(id)}</span><span>${label}</span></button>`).join('')}</div></nav>`;
   }
   const shell = (body) => `<section class="screen screen--tab linen">${appHeader()}<div class="screen__body">${body}</div></section>${tabbar()}`;
 
@@ -236,9 +245,15 @@ ${floaters}${sparks}
       root.querySelector('#loadPct').textContent = Math.round(p) + '%';
       if (p < 100) { loadTimer = setTimeout(step, 110); return; }
       root.querySelector('#loadTxt').textContent = 'Ready';
-      const btn = root.querySelector('.loading__start');
-      btn.hidden = false;
-      btn.focus();
+      /* 이미 등록한 공주는 START를 누르지 않아도 바로 홈으로. 처음 온 공주만 START → 타이틀 */
+      const ready = () => {
+        if (S.screen !== 'loading') return;
+        if (S.profile && (!CLOUD || Cloud.user)) { go('home'); return; }
+        const btn = root.querySelector('.loading__start');
+        btn.hidden = false;
+        btn.focus();
+      };
+      booting.then(() => setTimeout(ready, 350));
     };
     loadTimer = setTimeout(step, 250);
   }
@@ -256,9 +271,12 @@ ${floaters}${sparks}
     ];
     const orbit = orbitMembers.map((m, i) => `<span class="orbit__item" style="--a:${i * 72}deg"><span class="orbit__face">${A.avatar({ ...m, size: 50 })}</span></span>`).join('');
     const has = !!S.profile;
+    const out = CLOUD && !Cloud.user;
+    const back = has && !out; /* 돌아온 공주: '이어하기'를 맨 위에 크게 */
+    const start = ['start', out ? '가입하기' : back ? '등록증 고치기' : '처음부터', out ? 'Join the club' : back ? 'Edit my card' : 'New story'];
+    const cont = ['continue', out ? '로그인' : '이어하기', back ? esc(S.profile.name) + ' · Day ' + dayCount() : CLOUD ? 'Log in' : 'Continue', !has && !CLOUD, back];
     const items = [
-      ['start', CLOUD && !Cloud.user ? '가입하기' : '처음부터', CLOUD && !Cloud.user ? 'Join the club' : 'New story'],
-      ['continue', CLOUD && !Cloud.user ? '로그인' : '이어하기', has ? esc(S.profile.name) + ' · Day ' + dayCount() : CLOUD ? 'Log in' : 'Continue', !has && !CLOUD],
+      ...(back ? [cont, start] : [start, cont]),
       ['roulette', '오늘 뭐 먹지?', "Today's menu"],
       ['diary', '공주단 다이어리', 'Friendship diary'],
       ['album', '공주 갤러리', 'Princess gallery ♡']
@@ -272,69 +290,135 @@ ${stars}
 <p class="title__ko">포만공주</p>
 <p class="label title__sub">— entre estrellas, a little diet club —</p>
 <div class="orbit" aria-hidden="true"><div class="orbit__ring"></div><div class="orbit__spin">${orbit}</div><span class="orbit__center">${A.bow(44, '#F3DE9E')}</span></div>
-<nav class="menu" aria-label="타이틀 메뉴">${items.map(([act, ko, en, dis]) => `<button class="menu__btn" data-act="menu" data-val="${act}"${dis ? ' disabled' : ''}><b>${ko}</b><span class="label">${en}</span></button>`).join('')}</nav>
+<nav class="menu" aria-label="타이틀 메뉴">${items.map(([act, ko, en, dis, main]) => `<button class="menu__btn${main ? ' menu__btn--main' : ''}" data-act="menu" data-val="${act}"${dis ? ' disabled' : ''}><b>${ko}</b><span class="label">${en}</span></button>`).join('')}</nav>
 </div>
 <p class="label title__copy">© 2026 Poman Princess Club · <a href="terms.html" target="_blank" rel="noopener">이용약관</a> · <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
 </section>`;
   }
 
-  /* ---------- 3. 공주 등록증 ---------- */
+  /* ---------- 3. 공주 등록증 (3단계: 내 모습 → 베스트 포만감 → 공개 범위) ---------- */
+  const OB_STEPS = ['내 모습', '베스트 포만감', '공개 범위'];
   function viewOnboard() {
     const d = S.draft;
+    const step = Math.min(3, Math.max(1, S.obStep || 1));
+    const edit = !!S.profile;
     const preview = { id: 'me', me: true, name: d.name.trim() || '이름을 지어줘요', gender: d.gender, hair: d.hair, theme: d.theme, pig: 0, streak: 0, today: null, rate: 80, vis: d.vis };
-    return `<section class="screen linen onboard">
-<button class="iconbtn" data-act="toTitle" aria-label="뒤로">${A.icon('back')}</button>
-${titleBlock('Welcome, princess', '공주 등록증 만들기', 'h1')}
-<div class="onboard__preview">${card(preview, 4, bestOf(d), 'mini')}</div>
+    const steps = `<ol class="obsteps" aria-label="${step}/3단계">${OB_STEPS.map((s, i) => `<li class="${i + 1 < step ? 'is-done' : i + 1 === step ? 'is-on' : ''}"${i + 1 === step ? ' aria-current="step"' : ''}><i aria-hidden="true"></i><span>${s}</span></li>`).join('')}</ol>`;
+    let body;
+    if (step === 1) {
+      body = `<div class="onboard__preview">${card(preview, 4, bestOf(d), 'mini')}</div>
 <label class="fld"><span>닉네임</span><input class="field" data-field="name" maxlength="12" value="${esc(d.name)}" placeholder="예) 딸기우유공주" autocomplete="off"></label>
 <div class="fld"><span>나는</span><div class="row">
 <button class="chip grow${d.gender === 'f' ? ' is-on' : ''}" data-act="draft" data-key="gender" data-val="f">공주</button>
 <button class="chip grow${d.gender === 'm' ? ' is-on peri' : ''}" data-act="draft" data-key="gender" data-val="m">왕자</button></div></div>
-<div class="fld"><span>머리색</span><div class="row swatches">${D.HAIRS.map((h) => `<button class="swatch${d.hair === h ? ' is-on' : ''}" style="background:${h}" data-act="draft" data-key="hair" data-val="${h}" aria-label="머리색 ${h}"></button>`).join('')}</div></div>
-<div class="fld"><span>카드 배경</span><div class="row themes">${D.THEMES.map((t) => `<button class="themechip theme-${t.id}${d.theme === t.id ? ' is-on' : ''}" data-act="draft" data-key="theme" data-val="${t.id}"><span>${t.label}</span></button>`).join('')}</div></div>
+<div class="fld"><span>머리색</span><div class="row swatches">${D.HAIRS.map((h, i) => `<button class="swatch${d.hair === h ? ' is-on' : ''}" style="background:${h}" data-act="draft" data-key="hair" data-val="${h}" aria-label="머리색 ${i + 1}번" aria-pressed="${d.hair === h}"></button>`).join('')}</div></div>
+<div class="fld"><span>카드 배경</span><div class="row themes">${D.THEMES.map((t) => `<button class="themechip theme-${t.id}${d.theme === t.id ? ' is-on' : ''}" data-act="draft" data-key="theme" data-val="${t.id}" aria-pressed="${d.theme === t.id}"><span>${t.label}</span></button>`).join('')}</div></div>`;
+    } else if (step === 2) {
+      body = `<div class="gingham-frame"><div class="besttip"><div><span class="script">Your best fullness</span><small>끼니마다 여기서 멈추면 베스트</small></div><b id="bestTip">${bestOf(d)}%</b></div></div>
+<p class="small">칼로리 대신 <b>배부른 정도</b>만 기록해요. 몸무게를 알려주면 나에게 맞는 베스트를 계산하고, 비워 두면 80%로 시작해요.</p>
 <div class="row">
 <label class="fld grow"><span>지금 몸무게 <small class="opt-tag">선택</small></span><input class="field" data-field="cur" inputmode="decimal" value="${esc(d.cur)}" placeholder="kg"></label>
 <label class="fld grow"><span>목표 몸무게 <small class="opt-tag">선택</small></span><input class="field" data-field="goal" inputmode="decimal" value="${esc(d.goal)}" placeholder="kg"></label>
 </div>
 <label class="check check--s"><input type="checkbox" data-field="wconsent"${d.wconsent ? ' checked' : ''}><span>몸무게(건강 관련 정보)를 베스트 포만감 계산에만 쓰는 데 동의해요 <small>(몸무게를 적을 때만 필요)</small></span></label>
-<div class="gingham-frame"><div class="besttip"><div><span class="script">Your best fullness</span><small>끼니마다 여기서 멈추면 베스트</small></div><b id="bestTip">${bestOf(d)}%</b></div></div>
-<div class="fld"><span>내 카드 공개 범위</span>${Object.entries(VIS).map(([id, v]) => `<button class="opt${d.vis === id ? ' is-on' : ''}" data-act="draft" data-key="vis" data-val="${id}"><span class="label">${v.en}</span><span><b>${v.ko}</b><small>${v.desc}</small></span></button>`).join('')}</div>
-<p class="note">몸무게는 적지 않아도 돼요 (그땐 베스트 80%). 적으면 공개 범위와 상관없이 나만 봐요.<br>포만공주는 굶는 다이어트가 아니에요. 성장기엔 끼니를 거르지 말고, 먹는 게 힘들 땐 청소년상담 1388에 이야기해요.</p>
-<button class="btn btn--rose btn--lg" data-act="finishOnboard">공주단 입장하기</button>
+<p class="note">몸무게는 공개 범위와 상관없이 나만 봐요.<br>포만공주는 굶는 다이어트가 아니에요. 성장기엔 끼니를 거르지 말고, 먹는 게 힘들 땐 청소년상담 1388에 이야기해요.</p>`;
+    } else {
+      body = `<div class="onboard__preview onboard__preview--s">${card(preview, 4, bestOf(d), 'mini')}</div>
+<div class="fld"><span>내 카드는 누가 볼까요?</span>${Object.entries(VIS).map(([id, v]) => `<button class="opt${d.vis === id ? ' is-on' : ''}" data-act="draft" data-key="vis" data-val="${id}" aria-pressed="${d.vis === id}"><span class="label">${v.en}</span><span><b>${v.ko}</b><small>${v.desc}</small></span></button>`).join('')}</div>
+<p class="note center">내 카드 화면에서 언제든 바꿀 수 있어요.</p>`;
+    }
+    const cta = step < 3
+      ? `<button class="btn btn--rose btn--lg" data-act="obNext">다음 · ${OB_STEPS[step]}</button>`
+      : `<button class="btn btn--rose btn--lg" data-act="finishOnboard">${edit ? '등록증 저장하기' : '공주 등록증 발급하기'}</button>`;
+    return `<section class="screen linen onboard">
+<div class="obhead"><button class="iconbtn" data-act="obBack" aria-label="${step > 1 ? '이전 단계' : '뒤로'}">${A.icon('back')}</button>${steps}</div>
+${titleBlock(['Welcome, princess', 'Your best fullness', 'Who can see?'][step - 1], edit ? '공주 등록증 고치기' : ['공주 등록증 만들기', '나의 베스트 포만감', '카드 공개 범위'][step - 1], 'h1')}
+${body}
+<div class="obfoot">${cta}</div>
 </section>`;
   }
 
   /* ---------- 4. 홈 ---------- */
+  /* 지금 시간과 오늘 이미 기록한 끼니로 '다음에 기록할 끼니'를 골라요 */
+  function nextMeal() {
+    const done = new Set(todayLogs().map((l) => l.meal));
+    const h = new Date().getHours();
+    const now = h >= 4 && h < 10 ? '아침' : h >= 10 && h < 15 ? '점심' : h >= 15 && h < 21 ? '저녁' : '간식';
+    if (!done.has(now)) return now;
+    const after = MEALS.slice(MEALS.indexOf(now) + 1).find((m) => !done.has(m));
+    return after || '간식';
+  }
+  /* 오늘 평균을 베스트+10 안으로 돌려놓을 수 있는 다음 끼 포만감 (30% 미만은 권하지 않아요) */
+  function rescueFull(logs, b) {
+    const sum = logs.reduce((a, l) => a + l.v, 0);
+    const cap = (b + 10) * (logs.length + 1) - sum;
+    return [...FULLS].reverse().find((v) => v >= 30 && v <= cap) || null;
+  }
+  function verdictLine(logs, b) {
+    const t = avg(logs);
+    if (t == null) return { ok: null, html: '첫 땀을 놓아 볼까요? 먹고 나서 배부른 정도만 눌러요.' };
+    if (t <= b + 10) return { ok: true, html: `오늘 평균 <b>${t}%</b> · 이대로면 오늘 밤 <b>별 자수</b>가 놓여요` };
+    const r = rescueFull(logs, b);
+    return { ok: false, html: r ? `오늘 평균 <b>${t}%</b> · 다음 끼를 <b>${r}%</b>까지만 먹으면 별이 돌아와요` : `오늘 평균 <b>${t}%</b> · 오늘은 넘쳤어도 괜찮아요. 3일 성공하면 자수가 풀려요` };
+  }
+  const GREET = () => { const h = new Date().getHours(); return h >= 4 && h < 11 ? 'Good morning' : h < 17 && h >= 11 ? 'Good afternoon' : h < 21 && h >= 17 ? 'Good evening' : 'Sweet night'; };
+  function todayHero() {
+    const b = best();
+    const logs = todayLogs();
+    const t = avg(logs);
+    const nm = nextMeal();
+    const v = verdictLine(logs, b);
+    const slots = MEALS.map((m) => {
+      const l = logs.filter((x) => x.meal === m);
+      const val = l.length ? l[l.length - 1].v : null;
+      const next = val == null && m === nm;
+      return `<button class="slot${val != null ? ' is-done' : ''}${next ? ' is-next' : ''}" data-act="logMeal" data-val="${m}" aria-label="${m} ${val != null ? val + '% 기록됨, 하나 더 기록하기' : '기록하기'}"><span class="slot__ring">${val != null ? A.heart(16, '#E7AABA', '#B85C78') : next ? A.icon('plus', 16) : ''}</span><b>${m}</b><small>${val != null ? val + '%' : next ? '지금' : '·'}</small></button>`;
+    }).join('');
+    const allDone = MEALS.slice(0, 3).every((m) => logs.some((l) => l.meal === m));
+    const cta = allDone
+      ? `<button class="btn btn--peri btn--lg" data-act="tab" data-val="diary">오늘 세 끼 완료 · 친구 응원하러 가기</button>`
+      : `<button class="btn btn--rose btn--lg" data-act="logMeal" data-val="${nm}">${A.icon('plus', 18)} ${nm} 포만감 수놓기</button>`;
+    return `<div class="patch hero">
+<div class="hero__top"><div class="ttl"><span class="script">${GREET()},</span><h2 class="ttl__ko">${esc(S.profile.name)}</h2></div>
+<div class="hero__num"><b class="big">${t == null ? '—' : t + '%'}</b><span class="label">today · best ${b}%</span></div></div>
+<div class="gauge" role="img" aria-label="오늘 평균 ${t == null ? '기록 없음' : t + '%'}, 베스트 ${b}%, ${b + 10}%까지는 성공"><div class="gauge__zone" style="left:${b}%;width:${Math.min(10, 100 - b)}%"></div><div class="gauge__fill${v.ok === false ? ' is-over' : ''}" style="width:${Math.min(t || 0, 100)}%"></div><div class="gauge__best" style="left:${b}%"><span>best</span></div></div>
+<p class="small hero__msg${v.ok === false ? ' is-over' : ''}">${v.html}</p>
+<div class="slots">${slots}</div>
+${cta}
+</div>`;
+  }
+  function pendingBanner() {
+    if (!CLOUD || !S.pending.length) return '';
+    return `<div class="patch reqbanner pop"><b class="h">${A.heart(14, '#E7AABA', '#E7AABA')} 공주단 신청이 왔어요</b><ul class="reqs">${S.pending.map((p) => `<li class="req"><span class="grow"><b>${esc(p.name || '새 공주')}</b> <small>@${esc(p.username)}</small></span><button class="chip is-on" data-act="respond" data-val="${esc(p.id)}" data-key="yes">수락</button><button class="chip" data-act="respond" data-val="${esc(p.id)}" data-key="no">거절</button></li>`).join('')}</ul></div>`;
+  }
   function viewHome() {
     const b = best();
     const list = members();
     const done = list.filter((m) => m.today != null && m.today <= (m.best || b) + 10).length;
-    const t = avg(todayLogs());
-    const msg = t == null ? '아직 기록이 없어요. 첫 끼를 기록해 봐요.' : t <= b + 10 ? `오늘 평균 ${t}%. 이대로면 오늘도 반짝 공주.` : `오늘 평균 ${t}%. 저녁은 가볍게 멈춰봐요.`;
     const rank = [...list].sort((x, y) => y.rate - x.rate);
     const medal = ['#EBD7A0', '#E6E3E8', '#EBCBB2'];
+    const solo = list.length === 1;
+    const complete = !solo && done === list.length;
+    /* 빈 카드 포켓: 바인더는 늘 짝수 칸 이상, 최소 4칸. 빈 칸이 '모으고 싶은 마음'을 만들어요 */
+    const empty = Math.max(4, list.length + (list.length % 2)) - list.length;
+    const pockets = Array.from({ length: empty }, (_, i) => `<button class="pocket" data-act="pocket" aria-label="빈 카드 자리, 친구 초대하기"><span class="pocket__plus">${A.icon('plus', 20)}</span><b>No. ${ROMAN[list.length + i] || list.length + i + 1}</b><small>${i === 0 ? '친구를 초대해 채워요' : '빈 자리'}</small></button>`).join('');
     return shell(`
-<div class="patch fullcard">
-<div class="fullcard__top">${titleBlock("Today's fullness", '오늘의 베스트 포만감')}<b class="big">${b}%</b></div>
-<div class="gauge"><div class="gauge__fill" style="width:${Math.min(t || 0, 100)}%"></div><div class="gauge__best" style="left:${b}%"></div></div>
-<p class="small">${msg}</p>
-</div>
-<div class="sechead">${titleBlock('Our little club', '우리 공주단 바인더')}<span class="label rose">Set ${done} / ${list.length}</span></div>
-<div class="binder gingham${done === list.length ? ' is-complete' : ''}">${beads('binder__beads')}
-${done === list.length ? '<div class="setdone script">Sparkle set complete!</div>' : ''}
-<div class="binder__grid">${list.map((m, i) => cardLink(m, i, b)).join('')}</div></div>
-<p class="center small">${list.length === 1 ? '아직 바인더에 내 카드뿐이에요. 아래에서 친구를 추가해 카드를 모아요.' : '공주단 모두 오늘 성공하면 바인더가 <b>반짝 세트</b>로 바뀌어요.<br>넘친 날엔 그 카드에 돼지 코 자수가 놓여요.'}</p>
-<button class="btn btn--rose btn--lg galbtn" data-act="gallery">${A.star(14, '#FFFFFF')} 공주 갤러리 구경 가기</button>
-<div class="sechead">${titleBlock('Weekly ranking', '이번 주 공주 순위')}</div>
-<ol class="patch rank">${rank.map((m, i) => `<li><span class="rank__pos label" style="background:${medal[i] || '#F3EDE4'}">${i + 1}</span><b>${!m.me && m.vis === 'private' ? '익명 공주' : esc(m.name)}${m.me ? ' (나)' : ''}</b><span>성공 ${m.rate}%</span></li>`).join('')}</ol>
-${CLOUD ? friendPanel() : `<button class="btn btn--peri btn--lg" data-act="invite">친구 초대하고 카드 모으기 · ${inviteCode()}</button>`}`);
+${pendingBanner()}
+${todayHero()}
+<div class="sechead">${titleBlock('Our little club', '우리 공주단 바인더')}<span class="label rose">${solo ? 'Collect your club' : `Set ${done} / ${list.length}`}</span></div>
+<div class="binder gingham${complete ? ' is-complete' : ''}">${beads('binder__beads')}
+${complete ? '<div class="setdone script">Sparkle set complete!</div>' : ''}
+<div class="binder__grid">${list.map((m, i) => cardLink(m, i, b)).join('')}${pockets}</div></div>
+<p class="center small">${solo ? '빈 포켓을 눌러 친구를 초대해요. 카드를 모을수록 바인더가 반짝여요.' : `공주단 모두 오늘 성공하면 바인더가 <b>반짝 세트</b>로 바뀌어요. 지금 ${done}명 성공!`}</p>
+${solo ? '' : `<div class="sechead">${titleBlock('Weekly ranking', '이번 주 공주 순위')}</div>
+<ol class="patch rank">${rank.map((m, i) => `<li><span class="rank__pos label" style="background:${medal[i] || '#F3EDE4'}">${i + 1}</span><b>${!m.me && m.vis === 'private' ? '익명 공주' : esc(m.name)}${m.me ? ' (나)' : ''}</b><span>성공 ${m.rate}%</span></li>`).join('')}</ol>`}
+${CLOUD ? friendPanel() : `<button class="btn btn--peri btn--lg" data-act="invite">친구 초대하고 카드 모으기 · ${inviteCode()}</button>`}
+<button class="linkbtn" data-act="tab" data-val="roulette">뭐 먹을지 고민돼요 · 메뉴 룰렛 돌리기</button>`);
   }
   function friendPanel() {
-    const reqs = S.pending.map((p) => `<li class="req"><span class="grow"><b>${esc(p.name || '새 공주')}</b> <small>@${esc(p.username)}</small></span><button class="chip is-on" data-act="respond" data-val="${esc(p.id)}" data-key="yes">수락</button><button class="chip" data-act="respond" data-val="${esc(p.id)}" data-key="no">거절</button></li>`).join('');
-    return `<div class="patch friendpanel">${titleBlock('Invite a friend', '공주단 친구 추가')}
+    return `<div class="patch friendpanel" id="friendPanel">${titleBlock('Invite a friend', '공주단 친구 추가')}
 <p class="small">내 아이디 <b class="rose">@${esc(Cloud.username)}</b>를 알려주거나, 친구 아이디로 신청해요. 친구가 수락하면 서로의 카드가 바인더에 들어와요.</p>
 <form class="row" data-form="friend"><input class="field grow" data-field="friendId" maxlength="17" placeholder="친구 아이디" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="친구 아이디"><button class="btn btn--peri" type="submit">신청</button></form>
-${reqs ? `<b class="h">받은 신청</b><ul class="reqs">${reqs}</ul>` : ''}
 <button class="linkbtn" data-act="copyId">내 아이디 복사하기</button></div>`;
   }
 
@@ -357,22 +441,49 @@ ${up ? `<label class="fld"><span>비밀번호 확인</span><input class="field" 
 </section>`;
   }
 
-  /* ---------- 5. 포만감 기록 ---------- */
+  /* ---------- 5. 포만감 기록 (한 번 누르면 바로 수놓기 + 되돌리기) ---------- */
+  const HEART_D = 'M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z';
+  /* 포만감만큼 차오른 하트 */
+  const fillHeart = (v, size = 34) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><defs><clipPath id="hf${v}"><path d="${HEART_D}"/></clipPath></defs><path d="${HEART_D}" fill="#FBF8F4"/><rect x="0" y="${(21 - 15.5 * v / 100).toFixed(1)}" width="24" height="24" fill="${v > 60 ? '#D58FA3' : '#E7AABA'}" clip-path="url(#hf${v})"/><path d="${HEART_D}" fill="none" stroke="#B85C78" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
+  /* 베스트에 가장 가까운 한 칸만 best, 베스트+10을 넘으면 넘침, 20%는 너무 배고파 */
+  function fullTag(v, b) {
+    if (v > b + 10) return '<span class="ftag ftag--over">넘침</span>';
+    if (v <= 20) return '<span class="ftag ftag--hungry">너무 배고파</span>';
+    const near = FULLS.filter((x) => x > 20 && x <= b + 10).sort((x, y) => Math.abs(x - b) - Math.abs(y - b))[0];
+    return v === near ? '<span class="ftag ftag--best">best</span>' : '';
+  }
   function viewLog() {
     const b = best();
     const logs = todayLogs();
+    const v = verdictLine(logs, b);
     return shell(`
 <div class="patch logcard">
 <div class="center">${titleBlock('How full are you?', '지금 배가 얼마나 불러요?')}</div>
-<div class="row meals">${['아침', '점심', '저녁', '간식'].map((m) => `<button class="chip${S.meal === m ? ' is-on peri' : ''}" data-act="meal" data-val="${m}">${m}</button>`).join('')}</div>
-<div class="pickbig"><b>${S.pick}%</b><span class="label">${WORDS[S.pick]}</span></div>
-${stitch('soft')}
-<div class="fulls">${[20, 30, 55, 80, 100].map((v) => `<button class="opt opt--row${S.pick === v ? ' is-on' : ''}" data-act="pick" data-val="${v}"><b class="opt__num">${v}</b><span>${WORDS[v]}</span><span class="label rose">${v <= b ? (b - v <= 15 ? 'best' : '') : 'too much'}</span></button>`).join('')}</div>
+<div class="row meals" role="radiogroup" aria-label="끼니">${MEALS.map((m) => `<button class="chip${S.meal === m ? ' is-on peri' : ''}" role="radio" aria-checked="${S.meal === m}" data-act="meal" data-val="${m}">${m}${logs.some((l) => l.meal === m) ? ' <small aria-label="기록함">✓</small>' : ''}</button>`).join('')}</div>
+<p class="center note">${esc(S.meal)}을(를) 먹고 난 지금, 하나만 누르면 바로 수놓아져요</p>
+<div class="fulls">${FULLS.map((x) => `<button class="opt opt--row frow" data-act="stitch" data-val="${x}" aria-label="${x}% ${WORDS[x]}로 기록하기"><span class="frow__h">${fillHeart(x)}</span><b class="opt__num">${x}%</b><span class="frow__w">${WORDS[x]}</span>${fullTag(x, b)}</button>`).join('')}</div>
 </div>
-<button class="btn btn--rose btn--lg" data-act="saveLog">기록하기</button>
-<div class="patch todaylist"><b class="h">오늘의 기록</b>
-${logs.length ? logs.map((l, i) => `<div class="todaylist__row"><span>${esc(l.meal)}</span><span>${l.v}%</span><button class="iconbtn iconbtn--s" data-act="delLog" data-val="${i}" aria-label="${esc(l.meal)} 기록 지우기">${A.icon('close', 16)}</button></div>`).join('') : '<p class="small">아직 없어요. 첫 끼를 기록해 봐요.</p>'}
-</div>`);
+<div class="patch todaylist"><div class="row todaylist__head"><b class="h">오늘의 자수</b><span class="small${v.ok === false ? ' rose' : ''}">${logs.length ? '평균 ' + avg(logs) + '% · 베스트 ' + b + '%' : ''}</span></div>
+${logs.length ? logs.map((l, i) => `<div class="todaylist__row"><span>${esc(l.meal)}</span><span>${l.v}%</span><button class="iconbtn iconbtn--s" data-act="delLog" data-val="${i}" aria-label="${esc(l.meal)} ${l.v}% 기록 지우기">${A.icon('close', 16)}</button></div>`).join('') : '<p class="small">아직 없어요. 위에서 하나만 눌러요.</p>'}
+</div>
+<button class="linkbtn" data-act="tab" data-val="roulette">뭐 먹을지 모르겠다면 · 메뉴 룰렛 돌리기</button>`) + (S.sheet ? sheetHTML() : '');
+  }
+  /* 기록 직후 바텀시트: 수놓는 바늘 모션 + 오늘 판정 미리보기 + 다음 행동 */
+  function sheetHTML() {
+    const s = S.sheet;
+    const b = best();
+    const v = verdictLine(todayLogs(), b);
+    return `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetT">
+<div class="sheet__scrim" data-act="sheetClose"></div>
+<div class="sheet__panel">
+<svg class="sew" viewBox="0 0 220 40" aria-hidden="true"><path class="sew__line" d="M10 28 C 50 6, 80 34, 110 18 S 170 8, 210 22" fill="none" stroke="#C97D93" stroke-width="2.4" stroke-dasharray="7 6" stroke-linecap="round"/><g class="sew__star" transform="translate(98 6)">${A.star(24, v.ok === false ? '#EDB3C0' : '#D9B56A').replace('<svg', '<svg x="0" y="0"')}</g></svg>
+<span class="script">${v.ok === false ? 'Oops, a little much' : 'Stitched!'}</span>
+<b class="h sheet__t" id="sheetT">${esc(s.meal)} ${s.v}% 수놓았어요</b>
+<p class="sheet__verdict${v.ok === false ? ' is-over' : ''}">${v.html}</p>
+${s.v <= 20 ? '<p class="note sheet__care">많이 배고팠죠? 너무 배고프면 다음 끼에 넘치기 쉬워요. 간식 조금은 괜찮아요.</p>' : ''}
+<div class="row"><button class="chip grow" data-act="sheetGo" data-val="home">친구 카드 보기</button><button class="btn btn--rose grow" data-act="sheetClose" data-autofocus>좋아요</button></div>
+<button class="linkbtn" data-act="undoLog">잘못 눌렀어요 · 되돌리기</button>
+</div></div>`;
   }
 
   /* ---------- 6. 룰렛 (ref12 분석: 손글씨 라벨 + 그림 아이콘이 든 파이 조각, 화살표 바늘) ---------- */
@@ -400,7 +511,7 @@ ${logs.length ? logs.map((l, i) => `<div class="todaylist__row"><span>${esc(l.me
   }
   function viewRoulette() {
     return shell(`
-<div class="center">${titleBlock("What's for today?", '오늘은 뭘 먹을까?')}</div>
+<div class="room__top"><button class="iconbtn" data-act="${S.profile ? 'tab' : 'toTitle'}" data-val="log" aria-label="기록으로 돌아가기">${A.icon('back')}</button>${titleBlock("What's for today?", '오늘은 뭘 먹을까?')}</div>
 <div class="wheel">
 <div class="wheel__pin" aria-hidden="true"></div>
 <div class="wheel__rot" id="wheelRot" style="transform:rotate(${S.spinDeg}deg)">${wheelSVG()}</div>
@@ -525,7 +636,7 @@ ${m.me || priv ? '' : S.reportArm ? `<div class="patch rules danger"><b class="h
         : D.SEED_DIARY.map((e) => ({ ...e, fromName: nameOf(e.from) }));
       page = `<div class="nb__head"><span class="script">Best friends</span><b class="h">나에게 온 응원</b></div>
 ${list.length ? list.map((e) => entryHTML(e, e.fromName)).join('') : '<p class="small">아직 받은 응원이 없어요.</p>'}
-<p class="small">${friends().length ? '친구 탭을 눌러 응원 삼행시를 남겨보세요.' : '공주단 친구를 추가하면 여기에 친구 탭이 생겨요.'}</p>`;
+${friends().length ? `<div class="cheer"><b class="h">오늘 누구를 응원할까요?</b><div class="row wrap">${friends().map((f) => `<button class="chip" data-act="diaryTab" data-val="${esc(f.id)}">${f.vis === 'private' && CLOUD ? '익명 공주' : esc(f.name)}에게 ✎</button>`).join('')}</div></div>` : '<p class="small">공주단 친구를 추가하면 여기에 친구 탭이 생겨요.</p><button class="btn btn--peri" data-act="tab" data-val="home">친구 추가하러 가기</button>'}`;
     } else {
       if (!acroOK(friend)) S.diaryMode = 'memo';
       const heads = headsOf(friend);
@@ -596,6 +707,7 @@ ${CLOUD && S.profile.hidden ? '<div class="patch rules danger"><b class="h">갤�
 ${myStatsHTML()}
 <div class="mycard">${card(m, 4, best(), 'full')}</div>
 <p class="center small">연속 성공 3일이면 <b>SR</b>, 7일이면 티아라를 쓴 <b>UR 홀로그램</b> 카드가 돼요.</p>
+<button class="btn btn--peri" data-act="menu" data-val="start">등록증 고치기 · 이름·머리색·몸무게</button>
 <div class="fld"><span>공개 범위</span><div class="row">${Object.entries(VIS).map(([id, v]) => `<button class="chip grow${S.profile.vis === id ? ' is-on' : ''}" data-act="setVis" data-val="${id}">${v.ko}</button>`).join('')}</div></div>
 <div class="fld"><span>카드 배경</span><div class="row themes">${D.THEMES.map((t) => `<button class="themechip theme-${t.id}${S.profile.theme === t.id ? ' is-on' : ''}" data-act="setTheme" data-val="${t.id}"><span>${t.label}</span></button>`).join('')}</div></div>
 <div class="patch rules">${titleBlock('Stitch diary', '최근 7일 자수 기록')}
@@ -628,6 +740,7 @@ ${S.delArm ? `<div class="patch rules danger"><b class="h">정말 탈퇴할까�
     const nb = root.querySelector('.screen__body') || root.querySelector('.screen');
     if (nb) nb.scrollTop = keepScroll;
     if (S.screen === 'loading' && lastScreen !== 'loading') runLoading();
+    const af = root.querySelector('[data-autofocus]'); if (af) af.focus({ preventScroll: true });
     if (!settled && TABS.some(([id]) => id === S.screen)) { settled = true; const n = settleNotice(); if (n) toast(n); }
     lastScreen = S.screen;
   }
@@ -695,13 +808,25 @@ ${S.delArm ? `<div class="patch rules danger"><b class="h">정말 탈퇴할까�
   }
   const booting = CLOUD ? boot() : Promise.resolve();
 
+  /* 등록증 단계별 확인: 문제가 있으면 안내 문구, 없으면 null */
+  function obCheck(step) {
+    const d = S.draft;
+    if (step === 1 && !d.name.trim()) return '닉네임을 지어주세요';
+    if (step === 2) {
+      const cur = parseFloat(d.cur), goal = parseFloat(d.goal);
+      const hasW = String(d.cur || '').trim() !== '' || String(d.goal || '').trim() !== '';
+      if (hasW && (!(cur >= 25 && cur <= 250) || !(goal >= 25 && goal <= 250))) return '몸무게는 25~250kg 사이 숫자로 둘 다 적거나, 둘 다 비워 두세요';
+      if (hasW && !d.wconsent) return '몸무게를 쓰려면 동의 체크가 필요해요. 안 쓰려면 칸을 비워 두세요';
+    }
+    return null;
+  }
   /* ---------- 이벤트 ---------- */
   const ACT = {
     toTitle: () => go('title'),
     menu: async (v) => {
       await booting;
       const out = CLOUD && !Cloud.user;
-      if (v === 'start') { if (out) go('auth', { authMode: 'signup' }); else go('onboard', { draft: S.profile ? { ...S.profile, wconsent: !!S.profile.cur } : blankDraft() }); }
+      if (v === 'start') { if (out) go('auth', { authMode: 'signup' }); else go('onboard', { obStep: 1, draft: S.profile ? { ...S.profile, wconsent: !!S.profile.cur } : blankDraft() }); }
       else if (v === 'continue') { if (out) go('auth', { authMode: 'login' }); else go('home'); }
       else if (v === 'roulette') go('roulette');
       else if (out) go('auth', { authMode: 'login' });
@@ -709,7 +834,9 @@ ${S.delArm ? `<div class="patch rules danger"><b class="h">정말 탈퇴할까�
       else if (v === 'album') { if (S.profile) ACT.gallery(); else go('onboard'); }
     },
     tab: (v) => {
+      if (v === 'log') S.meal = nextMeal();
       go(v);
+      if (v === 'gallery') loadGallery();
       /* 서버 모드: 탭을 열 때 친구 소식·받은 편지를 새로 불러와요 */
       if (CLOUD && v === 'home') refreshClub(true).then(() => { if (S.screen === 'home') render(); });
       if (CLOUD && v === 'me') Cloud.visitRoom(Cloud.user.id).then((st) => { S.myStats = st; if (S.screen === 'me') render(); }).catch(() => {});
@@ -854,29 +981,68 @@ ${S.delArm ? `<div class="patch rules danger"><b class="h">정말 탈퇴할까�
       else toast(`내 아이디: ${t}`);
     },
     draft: (v, el) => { S.draft = { ...S.draft, [el.dataset.key]: v }; render(); },
+    obNext: () => {
+      const err = obCheck(S.obStep);
+      if (err) return toast(err);
+      S.obStep = Math.min(3, (S.obStep || 1) + 1);
+      render();
+      const sc = root.querySelector('.screen'); if (sc) sc.scrollTop = 0;
+    },
+    obBack: () => {
+      if ((S.obStep || 1) > 1) { S.obStep -= 1; render(); return; }
+      go(S.profile ? 'me' : 'title');
+    },
     finishOnboard: () => {
       const d = S.draft;
       const name = d.name.trim();
       const cur = parseFloat(d.cur), goal = parseFloat(d.goal);
       const hasW = String(d.cur || '').trim() !== '' || String(d.goal || '').trim() !== '';
-      if (!name) return toast('닉네임을 지어주세요');
-      if (hasW && (!(cur >= 25 && cur <= 250) || !(goal >= 25 && goal <= 250))) return toast('몸무게는 25~250kg 사이 숫자로 둘 다 적거나, 둘 다 비워 두세요');
-      if (hasW && !d.wconsent) return toast('몸무게를 쓰려면 동의 체크가 필요해요. 안 쓰려면 칸을 비워 두세요');
-      S.profile = { ...d, name, cur: hasW ? String(cur) : '', goal: hasW ? String(goal) : '', created: S.profile ? S.profile.created : Date.now() };
+      for (const st of [1, 2]) { const err = obCheck(st); if (err) { S.obStep = st; render(); return toast(err); } }
+      const first = !S.profile;
+      const { wconsent, ...clean } = d;
+      S.profile = { ...clean, name, cur: hasW ? String(cur) : '', goal: hasW ? String(goal) : '', created: S.profile ? S.profile.created : Date.now() };
       save();
       syncProfile();
       go('home');
-      toast(`${name} 카드가 ${VIS[d.vis].ko}로 등록됐어요`);
+      toast(first ? `공주 등록증 발급 완료! ${name}, 첫 땀을 놓아 볼까요?` : '등록증을 고쳤어요');
     },
-    meal: (v) => { S.meal = v; render(); },
-    pick: (v) => { S.pick = Number(v); render(); },
-    saveLog: () => {
+    meal: (v) => { if (MEALS.includes(v)) { S.meal = v; render(); } },
+    logMeal: (v) => { go('log', { meal: MEALS.includes(v) ? v : nextMeal() }); },
+    stitch: (v) => {
+      const val = Number(v);
+      if (!FULLS.includes(val)) return;
       const k = dayKey();
-      S.logs = { ...S.logs, [k]: [...(S.logs[k] || []), { meal: S.meal, v: S.pick }] };
+      const list = [...(S.logs[k] || []), { meal: S.meal, v: val }];
+      S.logs = { ...S.logs, [k]: list };
       save();
       syncDay(k);
+      S.sheet = { meal: S.meal, v: val, i: list.length - 1, k };
+      try { if (navigator.vibrate) navigator.vibrate(18); } catch (e) { /* 진동 없음 */ }
+      S.meal = nextMeal();
       render();
-      toast(S.pick <= best() + 10 ? `${S.meal} ${S.pick}%, 우아한 공주 식사` : `${S.meal} ${S.pick}%, 다음 끼는 살짝만`);
+    },
+    sheetClose: () => { S.sheet = null; render(); },
+    sheetGo: (v) => { ACT.tab(v === 'home' ? 'home' : 'log'); },
+    undoLog: () => {
+      const s = S.sheet;
+      if (!s) return;
+      const list = [...(S.logs[s.k] || [])];
+      const e = list[s.i];
+      if (e && e.meal === s.meal && e.v === s.v) {
+        list.splice(s.i, 1);
+        S.logs = { ...S.logs, [s.k]: list };
+        save();
+        syncDay(s.k);
+      }
+      S.meal = s.meal;
+      S.sheet = null;
+      render();
+      toast('되돌렸어요. 다시 골라 주세요');
+    },
+    pocket: () => {
+      if (!CLOUD) return ACT.invite();
+      const el = root.querySelector('[data-field="friendId"]');
+      if (el) { el.scrollIntoView({ block: 'center', behavior: reduce.matches ? 'auto' : 'smooth' }); el.focus({ preventScroll: true }); }
     },
     delLog: (v) => {
       const k = dayKey();
@@ -888,7 +1054,7 @@ ${S.delArm ? `<div class="patch rules danger"><b class="h">정말 탈퇴할까�
       render();
     },
     spin: () => spin(),
-    logFromSpin: () => go(S.profile ? 'log' : 'onboard'),
+    logFromSpin: () => (S.profile ? go('log', { meal: nextMeal() }) : go('onboard', { obStep: 1 })),
     diaryTab: (v) => { S.diaryTab = v; render(); },
     diaryMode: (v) => { S.diaryMode = v; render(); },
     saveDiary: async () => {
@@ -961,6 +1127,7 @@ ${S.delArm ? `<div class="patch rules danger"><b class="h">정말 탈퇴할까�
   });
   /* 카드처럼 role="button"인 요소도 키보드(Enter·Space)로 누를 수 있게 */
   root.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && S.sheet) { ACT.sheetClose(); return; }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[role="button"][data-act]')) { e.preventDefault(); e.target.click(); }
   });
   root.addEventListener('submit', (e) => {

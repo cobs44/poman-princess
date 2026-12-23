@@ -1,6 +1,6 @@
 # 포만공주 — Poman Princess Club
 
-친구와 함께하는 포만감 다이어트 웹앱 (프로토타입 v0.6)
+친구와 함께하는 포만감 다이어트 웹앱 (프로토타입 v0.7)
 
 ## 실행 방법
 - 설치나 빌드가 필요 없어요. `index.html`을 브라우저로 열면 바로 돼요.
@@ -17,6 +17,9 @@
 | `index.html?demo=1&streak=8#me` | 8일 연속 성공 기록 → UR(홀로그램) 내 카드 |
 | `index.html?demo=1&streak=5&fails=2#me` | 성공 5일 뒤 넘친 날 2일 → 꿀꿀 2단계, 회복 중인 공주 |
 | `index.html?demo=1&tab=bora#diary` | 다이어리 친구 탭 |
+| `index.html?demo=1&sheet=1#log` | 기록 직후 수놓기 시트 |
+| `index.html?demo=1&solo=1#home` | 친구 없을 때 홈 (빈 카드 포켓) |
+| `index.html?demo=1&step=2#onboard` | 등록증 2단계 |
 | `index.html?demo=1#gallery` | 공주 갤러리 (전체공개 카드 모음) |
 | `index.html?demo=1&room=g1#room` | 공주의 방 (방문자 카운터·하트) |
 | `index.html?demo=1&spin=0#roulette` | 룰렛 결과(김밥) |
@@ -34,6 +37,7 @@ dev/
 ├─ js/cloud.js     서버 저장·로그인 연결
 ├─ supabase/schema.sql  DB 테이블·권한 규칙 (SQL Editor에서 한 번 실행)
 ├─ DEPLOY.md       GitHub Pages 배포 안내
+├─ UX_REVIEW.md    v0.7 UX 진단과 개편 근거
 ├─ privacy.html    개인정보처리방침
 ├─ terms.html      이용약관
 ├─ USER_JOURNEY.md 사용자 흐름과 구현 현황
