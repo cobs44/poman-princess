@@ -147,6 +147,25 @@
     async requestFriend(id) { await ready(); return check(await sb.rpc('request_friend', { u: id })); },
     async respondFriend(fromId, accept) { await ready(); check(await sb.rpc('respond_friend', { from_id: fromId, accept })); },
 
+    async unfriend(id) { await ready(); check(await sb.rpc('unfriend', { other: id })); },
+
+    /* 공주 갤러리 · 공주의 방 */
+    async gallery(sort) { await ready(); return check(await sb.rpc('public_gallery', { sort: sort === 'hot' ? 'hot' : 'new' })) || []; },
+    async visitRoom(id) {
+      await ready();
+      const rows = check(await sb.rpc('visit_room', { t: id })) || [];
+      return rows[0] || null; // 볼 수 없는 방이면 null
+    },
+    async toggleHeart(id) { await ready(); return (check(await sb.rpc('toggle_heart', { t: id })) || [])[0] || null; },
+
+    /* 회원 탈퇴: 서버에서 계정과 모든 기록을 지우고 로그아웃 */
+    async deleteAccount() {
+      await ready();
+      check(await sb.rpc('delete_my_account'));
+      try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { /* 이미 지워진 세션 */ }
+      user = null;
+    },
+
     /* 다이어리 */
     async diary() {
       await ready();

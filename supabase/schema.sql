@@ -232,3 +232,133 @@ create policy "diary: delete own" on public.diary for delete to authenticated us
 revoke all on public.diary from anon;
 revoke update on public.diary from authenticated;
 grant select, insert, delete on public.diary to authenticated;
+
+-- ============ 5. 공주 갤러리 · 공주의 방 · 탈퇴 (v0.5) ============
+-- 모르는 공주끼리는 하트만 주고받아요. 자유 글(방명록)은 수락된 친구 다이어리에서만.
+
+create table if not exists public.hearts (
+  giver       uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  target      uuid not null references public.profiles (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  primary key (giver, target),
+  check (giver <> target)
+);
+create index if not exists hearts_target_idx on public.hearts (target);
+
+create table if not exists public.room_visits (
+  visitor     uuid not null references public.profiles (id) on delete cascade,
+  target      uuid not null references public.profiles (id) on delete cascade,
+  day         date not null default current_date,
+  primary key (visitor, target, day)
+);
+create index if not exists room_visits_target_idx on public.room_visits (target, day);
+
+-- 두 테이블은 함수로만 다뤄요 (직접 읽기·쓰기 없음)
+alter table public.hearts      enable row level security;
+alter table public.room_visits enable row level security;
+revoke all on public.hearts, public.room_visits from anon, authenticated;
+
+-- 최근 60일 하루 평균 (내부용)
+create or replace function public.day_avgs(uid uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_object_agg(l.day::text, (
+           select round(avg((e.x ->> 'v')::numeric)) from jsonb_array_elements(l.entries) as e(x)
+         )), '{}'::jsonb)
+  from public.logs l
+  where l.user_id = uid and l.day >= current_date - 60 and jsonb_array_length(l.entries) > 0
+$$;
+
+-- 내가 그 방을 볼 수 있나: 나 자신 · 전체공개 · 수락된 친구(나만보기 제외)
+create or replace function public.can_see_room(t uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select (select auth.uid()) is not null and exists (
+    select 1 from public.profiles p
+    where p.id = t and p.name is not null
+      and (p.id = (select auth.uid()) or p.vis = 'public' or (p.vis = 'friends' and public.is_my_friend(p.id)))
+  )
+$$;
+
+-- 갤러리: 로그인한 공주에게 전체공개 카드만 (몸무게는 보내지 않아요)
+create or replace function public.public_gallery(sort text default 'new')
+returns table (id uuid, username text, name text, gender text, hair text, theme text, vis text, best int, days jsonb, hearts int)
+language sql stable security definer set search_path = '' as $$
+  select p.id, p.username, p.name, p.gender, p.hair, p.theme, p.vis, p.best, public.day_avgs(p.id),
+         (select count(*)::int from public.hearts h where h.target = p.id)
+  from public.profiles p
+  where p.vis = 'public' and p.name is not null and (select auth.uid()) is not null
+  order by case when sort = 'hot' then (select count(*) from public.hearts h where h.target = p.id) end desc nulls last,
+           p.created_at desc
+  limit 60
+$$;
+
+-- 방 들어가기: 남의 방이면 오늘 방문 1회 기록, 방문자 수와 하트 수를 돌려줘요
+create or replace function public.visit_room(t uuid)
+returns table (today int, total int, hearts int, hearted boolean)
+language plpgsql security definer set search_path = '' as $$
+declare me uuid := auth.uid();
+begin
+  if not public.can_see_room(t) then return; end if;
+  if t <> me then
+    insert into public.room_visits (visitor, target) values (me, t) on conflict do nothing;
+  end if;
+  return query select
+    (select count(*)::int from public.room_visits v where v.target = t and v.day = current_date),
+    (select count(*)::int from public.room_visits v where v.target = t),
+    (select count(*)::int from public.hearts h where h.target = t),
+    exists (select 1 from public.hearts h where h.target = t and h.giver = me);
+end $$;
+
+-- 반짝(하트) 보내기 / 취소
+create or replace function public.toggle_heart(t uuid)
+returns table (hearts int, hearted boolean)
+language plpgsql security definer set search_path = '' as $$
+declare me uuid := auth.uid();
+begin
+  if t = me or not public.can_see_room(t) then raise exception 'not allowed'; end if;
+  if exists (select 1 from public.hearts h where h.giver = me and h.target = t) then
+    delete from public.hearts h where h.giver = me and h.target = t;
+  else
+    insert into public.hearts (giver, target) values (me, t);
+  end if;
+  return query select (select count(*)::int from public.hearts h where h.target = t),
+                      exists (select 1 from public.hearts h where h.giver = me and h.target = t);
+end $$;
+
+-- 친구 끊기 (신청 취소도 같이)
+create or replace function public.unfriend(other uuid) returns void
+language sql security definer set search_path = '' as $$
+  delete from public.friendships f
+  where (f.requester = (select auth.uid()) and f.addressee = other)
+     or (f.requester = other and f.addressee = (select auth.uid()))
+$$;
+
+-- 회원 탈퇴: 계정을 지우면 프로필·기록·친구·다이어리·하트·방문이 모두 함께 지워져요
+create or replace function public.delete_my_account() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'login required'; end if;
+  delete from auth.users where id = auth.uid();
+end $$;
+
+-- my_club도 같은 하루 평균 함수를 쓰게
+create or replace function public.my_club()
+returns table (id uuid, username text, name text, gender text, hair text, theme text, vis text, best int, days jsonb)
+language sql stable security definer set search_path = '' as $$
+  select p.id,
+         case when p.vis = 'private' then null else p.username end,
+         case when p.vis = 'private' then null else p.name end,
+         p.gender, p.hair, p.theme, p.vis, p.best,
+         case when p.vis = 'private' then null else public.day_avgs(p.id) end
+  from public.friendships f
+  join public.profiles p
+    on p.id = case when f.requester = (select auth.uid()) then f.addressee else f.requester end
+  where f.status = 'accepted'
+    and (select auth.uid()) in (f.requester, f.addressee)
+    and p.name is not null
+$$;
+
+revoke execute on function public.day_avgs(uuid), public.can_see_room(uuid) from public, anon, authenticated;
+revoke execute on function public.public_gallery(text), public.visit_room(uuid), public.toggle_heart(uuid),
+  public.unfriend(uuid), public.delete_my_account() from public, anon;
+grant execute on function public.public_gallery(text), public.visit_room(uuid), public.toggle_heart(uuid),
+  public.unfriend(uuid), public.delete_my_account() to authenticated;

@@ -36,7 +36,7 @@
   /* ---------- 상태 ---------- */
   const blankDraft = () => ({ name: '', gender: 'f', hair: D.HAIRS[0], theme: 'gingham', cur: '', goal: '', vis: 'friends' });
   function defaults() {
-    return { profile: null, logs: {}, diary: [], lastSeen: null, club: [], pending: [], authMode: 'signup', busy: false, screen: 'loading', meal: '점심', pick: 55, diaryTab: 'me', diaryMode: 'acro', spinDeg: 0, spinResult: null, resetArm: false, draft: blankDraft() };
+    return { profile: null, logs: {}, diary: [], lastSeen: null, club: [], pending: [], authMode: 'signup', busy: false, gallery: [], gallerySort: 'new', galleryLoading: false, room: null, roomArm: false, delArm: false, myStats: null, demoHearts: {}, screen: 'loading', meal: '점심', pick: 55, diaryTab: 'me', diaryMode: 'acro', spinDeg: 0, spinResult: null, resetArm: false, draft: blankDraft() };
   }
   function load() {
     try {
@@ -67,7 +67,8 @@
     if (q.get('tab') && D.FRIENDS.some((f) => f.id === q.get('tab'))) S.diaryTab = q.get('tab');
     if (q.get('spin') && D.MENU[Number(q.get('spin'))]) S.spinResult = Number(q.get('spin'));
     const h = location.hash.slice(1);
-    if (['title', 'onboard', 'home', 'log', 'roulette', 'diary', 'me'].includes(h)) S.screen = h;
+    if (q.get('room')) S.room = { id: String(q.get('room')), from: 'gallery', stats: null };
+    if (['title', 'onboard', 'home', 'log', 'roulette', 'diary', 'me', 'gallery', 'room'].includes(h)) S.screen = h;
   })();
   function save() {
     if (CLOUD) {
@@ -78,7 +79,7 @@
     const { profile, logs, diary, lastSeen } = S;
     try { localStorage.setItem(KEY, JSON.stringify({ profile, logs, diary, lastSeen })); } catch (e) { /* 저장 공간 없음: 무시 */ }
   }
-  function go(screen, extra = {}) { S = { ...S, ...extra, screen, resetArm: false }; render(); }
+  function go(screen, extra = {}) { S = { ...S, roomArm: false, delArm: false, ...extra, screen, resetArm: false }; render(); }
 
   /* ---------- 계산 ---------- */
   function bestOf(p) {
@@ -141,7 +142,8 @@
       hair: /^#[0-9a-f]{6}$/i.test(f.hair) ? f.hair : D.HAIRS[0],
       theme: D.THEMES.some((t) => t.id === f.theme) ? f.theme : 'gingham',
       vis: VIS[f.vis] ? f.vis : 'private',
-      pig: j.pig, streak: j.streak, toUnpig: j.toUnpig, today: avg(logs[dayKey()]), rate: rateOf(logs, b), best: b
+      pig: j.pig, streak: j.streak, toUnpig: j.toUnpig, today: avg(logs[dayKey()]), rate: rateOf(logs, b), best: b,
+      logs, hearts: Math.max(0, Math.round(Number(f.hearts)) || 0)
     };
   }
   const friends = () => (CLOUD ? S.club : D.FRIENDS);
@@ -259,7 +261,7 @@ ${floaters}${sparks}
       ['continue', CLOUD && !Cloud.user ? '로그인' : '이어하기', has ? esc(S.profile.name) + ' · Day ' + dayCount() : CLOUD ? 'Log in' : 'Continue', !has && !CLOUD],
       ['roulette', '오늘 뭐 먹지?', "Today's menu"],
       ['diary', '공주단 다이어리', 'Friendship diary'],
-      ['album', '카드 앨범', 'Card album ♡']
+      ['album', '공주 갤러리', 'Princess gallery ♡']
     ];
     return `<section class="screen title">
 ${stars}
@@ -319,8 +321,9 @@ ${titleBlock('Welcome, princess', '공주 등록증 만들기', 'h1')}
 <div class="sechead">${titleBlock('Our little club', '우리 공주단 바인더')}<span class="label rose">Set ${done} / ${list.length}</span></div>
 <div class="binder gingham${done === list.length ? ' is-complete' : ''}">${beads('binder__beads')}
 ${done === list.length ? '<div class="setdone script">Sparkle set complete!</div>' : ''}
-<div class="binder__grid">${list.map((m, i) => card(m, i, b, 'mini')).join('')}</div></div>
+<div class="binder__grid">${list.map((m, i) => cardLink(m, i, b)).join('')}</div></div>
 <p class="center small">${list.length === 1 ? '아직 바인더에 내 카드뿐이에요. 아래에서 친구를 추가해 카드를 모아요.' : '공주단 모두 오늘 성공하면 바인더가 <b>반짝 세트</b>로 바뀌어요.<br>넘친 날엔 그 카드에 돼지 코 자수가 놓여요.'}</p>
+<button class="btn btn--rose btn--lg galbtn" data-act="gallery">${A.star(14, '#FFFFFF')} 공주 갤러리 구경 가기</button>
 <div class="sechead">${titleBlock('Weekly ranking', '이번 주 공주 순위')}</div>
 <ol class="patch rank">${rank.map((m, i) => `<li><span class="rank__pos label" style="background:${medal[i] || '#F3EDE4'}">${i + 1}</span><b>${!m.me && m.vis === 'private' ? '익명 공주' : esc(m.name)}${m.me ? ' (나)' : ''}</b><span>성공 ${m.rate}%</span></li>`).join('')}</ol>
 ${CLOUD ? friendPanel() : `<button class="btn btn--peri btn--lg" data-act="invite">친구 초대하고 카드 모으기 · ${inviteCode()}</button>`}`);
@@ -436,6 +439,66 @@ ${logs.length ? logs.map((l, i) => `<div class="todaylist__row"><span>${esc(l.me
       : `<p>${esc(e.lines[0])}</p>`;
     return `<article class="entry"><header><span class="label">From. ${esc(fromName)}</span><span class="label">${esc(e.date)}</span></header>${body}<span class="entry__heart">${A.heart(14)}</span></article>`;
   }
+  /* ---------- 공주 갤러리 · 공주의 방 (그 시절 미니 홈페이지 감성 재해석: 방문자 카운터 · 하트 · 내 방 꾸미기) ---------- */
+  function cardLink(m, i, b) {
+    const inner = card(m, i, b, 'mini');
+    if (m.me) return `<div class="cardlink" role="button" tabindex="0" data-act="tab" data-val="me" aria-label="내 카드 보기">${inner}</div>`;
+    const who = !m.me && m.vis === 'private' ? '익명 공주' : m.name;
+    return `<div class="cardlink" role="button" tabindex="0" data-act="openRoom" data-val="${esc(m.id)}" aria-label="${esc(who)}의 방에 놀러 가기">${inner}</div>`;
+  }
+  function galleryList() {
+    if (CLOUD) return S.gallery;
+    const list = D.GALLERY.map((g) => ({ ...g, hearts: g.hearts + (S.demoHearts[g.id] ? 1 : 0) }));
+    return S.gallerySort === 'hot' ? list.sort((x, y) => y.hearts - x.hearts) : list;
+  }
+  const roomMember = () => (S.room ? [...galleryList(), ...friends()].find((m) => m.id === S.room.id) : null);
+  function roomStats(m) {
+    if (CLOUD) return S.room.stats;
+    const v = m.visits || { today: 1, total: 12 };
+    return { today: v.today, total: v.total, hearts: (m.hearts || 0) + (S.demoHearts[m.id] && !D.GALLERY.some((g) => g.id === m.id) ? 1 : 0), hearted: !!S.demoHearts[m.id] };
+  }
+  const digits = (label, n) => `<div class="hit"><span class="label">${label}</span><span class="hit__row">${(n == null ? '---' : String(Math.min(n, 99999)).padStart(3, '0')).split('').map((d) => `<i class="hit__d">${d}</i>`).join('')}</span></div>`;
+  async function loadGallery() {
+    if (!CLOUD) return;
+    S.galleryLoading = true;
+    try {
+      const rows = await Cloud.gallery(S.gallerySort);
+      S.gallery = rows.map((g) => ({ ...memberFrom(g), me: String(g.id) === Cloud.user.id }));
+    } catch (e) { toast('갤러리를 불러오지 못했어요'); }
+    S.galleryLoading = false;
+    if (S.screen === 'gallery') render();
+  }
+  function viewGallery() {
+    const list = galleryList();
+    const b = best();
+    const sorts = [['new', '새로 온 공주'], ['hot', '하트 많은 공주']];
+    return shell(`
+<div class="center">${titleBlock('Princess gallery', '공주 갤러리')}</div>
+<p class="center small">전체공개로 걸어 둔 공주 카드들이에요. 카드를 누르면 그 공주의 방에 놀러 가요.</p>
+<div class="row seg">${sorts.map(([id, ko]) => `<button class="chip${S.gallerySort === id ? ' is-on' : ''}" data-act="gallerySort" data-val="${id}">${ko}</button>`).join('')}</div>
+${list.length ? `<div class="binder gingham gal">${beads('binder__beads')}<div class="binder__grid">${list.map((m, i) => `<div class="gal__item">${cardLink(m, i, b)}<span class="gal__heart">${A.heart(12, '#E7AABA', '#E7AABA')} ${m.hearts || 0}</span></div>`).join('')}</div></div>`
+  : `<div class="patch rules"><p class="small center">${S.galleryLoading ? '갤러리를 불러오는 중이에요…' : '아직 걸린 카드가 없어요. 첫 번째 공주가 되어 볼까요?'}</p></div>`}
+${S.profile && S.profile.vis !== 'public' ? '<p class="note center">내 카드도 걸고 싶으면 내 카드 → 공개 범위 → 전체공개</p>' : ''}`);
+  }
+  function viewRoom() {
+    const m = roomMember();
+    if (!m) return shell(`<button class="iconbtn" data-act="roomBack" aria-label="뒤로">${A.icon('back')}</button><p class="small center">방을 찾을 수 없어요.</p>`);
+    const priv = m.vis === 'private';
+    const st = priv ? null : roomStats(m);
+    const isFriend = friends().some((f) => f.id === m.id);
+    const idx = Math.max(0, friends().findIndex((f) => f.id === m.id)) + 1;
+    const who = priv ? '익명 공주' : m.name;
+    const heartBtn = priv ? '' : `<button class="btn ${st && st.hearted ? 'btn--rose' : 'btn--peri'} grow" data-act="heart" data-busy aria-pressed="${!!(st && st.hearted)}">${A.heart(14, '#FFFFFF', '#FFFFFF')} ${st && st.hearted ? '반짝 보냄' : '반짝 보내기'} · ${st ? st.hearts : 0}</button>`;
+    const friendBtn = CLOUD && !isFriend && m.username ? '<button class="btn btn--rose grow" data-act="roomFriend">공주단 신청</button>' : '';
+    return shell(`
+<div class="room__top"><button class="iconbtn" data-act="roomBack" aria-label="뒤로">${A.icon('back')}</button>${titleBlock('Princess room', esc(who) + '의 방')}</div>
+${priv ? '<p class="center small">나만보기 공주의 방은 문이 닫혀 있어요.</p>' : `<div class="hits" aria-label="오늘 방문 ${st ? st.today : 0}명, 전체 ${st ? st.total : 0}명">${digits('Today', st && st.today)}${digits('Total', st && st.total)}</div>`}
+<div class="mycard">${card(m, idx, best(), 'full')}</div>
+${!priv && m.logs ? `<div class="patch rules">${titleBlock('Stitch diary', '최근 7일 자수 기록')}${weekHTML(m.logs, m.best)}</div>` : ''}
+${heartBtn || friendBtn ? `<div class="row">${heartBtn}${friendBtn}</div>` : ''}
+${CLOUD && isFriend ? `<button class="linkbtn" data-act="unfriend">${S.roomArm ? '한 번 더 누르면 공주단에서 내보내요' : '공주단에서 내보내기 (친구 끊기)'}</button>` : ''}`);
+  }
+
   const headsOf = (f) => [...f.name.replace(/\s/g, '')].slice(0, 12);
   const acroOK = (f) => !(CLOUD && f.vis === 'private') && headsOf(f).length > 0;
   const diaryFrom = (r) => ({
@@ -479,10 +542,10 @@ ${mine.length ? mine.slice().reverse().map((e) => entryHTML(e, myName)).join('')
   }
 
   /* ---------- 8. 내 카드 ---------- */
-  function weekHTML() {
-    const j = judge();
+  function weekHTML(logs = S.logs, b = best()) {
+    const j = judgeLogs(logs, b);
     const map = Object.fromEntries(j.days.map((d) => [d.k, d]));
-    const t = avg(todayLogs()), b = best();
+    const t = avg(logs[dayKey()]);
     const names = ['일', '월', '화', '수', '목', '금', '토'];
     const cells = Array.from({ length: 7 }, (_, i) => {
       const d = addDays(new Date(), i - 6);
@@ -514,9 +577,15 @@ ${mine.length ? mine.slice().reverse().map((e) => entryHTML(e, myName)).join('')
     return ['', '어제 넘쳐서 돼지 코 자수가 놓였어요', '돼지 귀 자수까지 놓였어요', '꼬리 자수까지 놓였어요'][j.pig] || '어제는 조금 넘쳤어요';
   }
 
+  function myStatsHTML() {
+    const st = CLOUD ? S.myStats : { today: 7, total: 241, hearts: 18 };
+    if (!st) return '';
+    return `<div class="mystats"><span class="label">My room</span><div class="hits hits--s">${digits('Today', st.today)}${digits('Total', st.total)}</div><span class="gal__heart">${A.heart(12, '#E7AABA', '#E7AABA')} ${st.hearts}</span>${S.profile.vis === 'public' ? '' : '<small>전체공개로 바꾸면 갤러리에 걸려요</small>'}</div>`;
+  }
   function viewMe() {
     const m = me();
     return shell(`
+${myStatsHTML()}
 <div class="mycard">${card(m, 4, best(), 'full')}</div>
 <p class="center small">연속 성공 3일이면 <b>SR</b>, 7일이면 티아라를 쓴 <b>UR 홀로그램</b> 카드가 돼요.</p>
 <div class="fld"><span>공개 범위</span><div class="row">${Object.entries(VIS).map(([id, v]) => `<button class="chip grow${S.profile.vis === id ? ' is-on' : ''}" data-act="setVis" data-val="${id}">${v.ko}</button>`).join('')}</div></div>
@@ -527,15 +596,19 @@ ${weekHTML()}
 ${CLOUD ? '' : `<div class="demo"><span class="label">Try it · 체험용 시간 여행</span>
 <div class="row"><button class="chip grow" data-act="passDays" data-val="fail">하루 지나기 (넘친 날)</button><button class="chip grow peri" data-act="passDays" data-val="ok">3일 지나기 (성공)</button></div></div>`}</div>
 ${CLOUD ? `<p class="center small">로그인 아이디 <b>@${esc(Cloud.username)}</b></p>
-<button class="linkbtn" data-act="logout">로그아웃</button>` : `<button class="linkbtn" data-act="reset">${S.resetArm ? '한 번 더 누르면 모든 기록이 지워져요' : '처음부터 다시 하기 (데이터 초기화)'}</button>`}`);
+<button class="linkbtn" data-act="logout">로그아웃</button>
+${S.delArm ? `<div class="patch rules danger"><b class="h">정말 탈퇴할까요?</b>
+<p class="small">계정과 모든 기록·친구·편지·하트가 지워지고 <b>되돌릴 수 없어요.</b> 확인을 위해 아이디 <b>${esc(Cloud.username)}</b>를 입력해 주세요.</p>
+<input class="field" data-field="delId" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="아이디 확인 입력">
+<div class="row"><button class="chip grow" data-act="delCancel">그만두기</button><button class="btn btn--rose grow" data-act="deleteAccount" data-busy>탈퇴하기</button></div></div>` : '<button class="linkbtn linkbtn--quiet" data-act="delArm">회원 탈퇴</button>'}` : `<button class="linkbtn" data-act="reset">${S.resetArm ? '한 번 더 누르면 모든 기록이 지워져요' : '처음부터 다시 하기 (데이터 초기화)'}</button>`}`);
   }
 
   /* ---------- 렌더 ---------- */
-  const VIEWS = { loading: viewLoading, title: viewTitle, auth: viewAuth, onboard: viewOnboard, home: viewHome, log: viewLog, roulette: viewRoulette, diary: viewDiary, me: viewMe };
+  const VIEWS = { gallery: viewGallery, room: viewRoom, loading: viewLoading, title: viewTitle, auth: viewAuth, onboard: viewOnboard, home: viewHome, log: viewLog, roulette: viewRoulette, diary: viewDiary, me: viewMe };
   let lastScreen = null;
   let settled = false;
   function render() {
-    const needsProfile = ['home', 'log', 'diary', 'me'];
+    const needsProfile = ['home', 'log', 'diary', 'me', 'gallery', 'room'];
     if (CLOUD && !Cloud.user && (needsProfile.includes(S.screen) || S.screen === 'onboard')) S.screen = 'auth';
     else if (needsProfile.includes(S.screen) && !S.profile) S.screen = 'onboard';
     if (S.screen === 'auth' && (!CLOUD || Cloud.user)) S.screen = 'title';
@@ -624,14 +697,78 @@ ${CLOUD ? `<p class="center small">로그인 아이디 <b>@${esc(Cloud.username)
       else if (v === 'roulette') go('roulette');
       else if (out) go('auth', { authMode: 'login' });
       else if (v === 'diary') go(S.profile ? 'diary' : 'onboard');
-      else if (v === 'album') go(S.profile ? 'me' : 'onboard');
+      else if (v === 'album') { if (S.profile) ACT.gallery(); else go('onboard'); }
     },
     tab: (v) => {
       go(v);
       /* 서버 모드: 탭을 열 때 친구 소식·받은 편지를 새로 불러와요 */
       if (CLOUD && v === 'home') refreshClub(true).then(() => { if (S.screen === 'home') render(); });
+      if (CLOUD && v === 'me') Cloud.visitRoom(Cloud.user.id).then((st) => { S.myStats = st; if (S.screen === 'me') render(); }).catch(() => {});
       if (CLOUD && v === 'diary') Promise.all([refreshClub(true), Cloud.diary().then((rows) => { S.diary = rows.map(diaryFrom); }).catch(() => {})])
         .then(() => { if (S.screen === 'diary') render(); });
+    },
+    gallery: () => { go('gallery'); loadGallery(); },
+    gallerySort: (v) => { S.gallerySort = v === 'hot' ? 'hot' : 'new'; render(); loadGallery(); },
+    openRoom: (v) => {
+      S.room = { id: v, from: S.screen, stats: null };
+      go('room');
+      if (CLOUD) Cloud.visitRoom(v).then((st) => { if (S.room && S.room.id === v) { S.room.stats = st; if (S.screen === 'room') render(); } }).catch(() => {});
+    },
+    roomBack: () => go(S.room && S.room.from === 'gallery' ? 'gallery' : 'home'),
+    heart: async () => {
+      const m = roomMember();
+      if (!m || m.me || S.busy) return;
+      if (!CLOUD) { S.demoHearts = { ...S.demoHearts, [m.id]: !S.demoHearts[m.id] }; render(); toast(S.demoHearts[m.id] ? `${m.name}에게 반짝을 보냈어요` : '반짝을 거뒀어요'); return; }
+      setBusy(true);
+      try {
+        const res = await Cloud.toggleHeart(m.id);
+        if (res) {
+          S.room.stats = { ...(S.room.stats || { today: 0, total: 0 }), hearts: res.hearts, hearted: res.hearted };
+          S.gallery = S.gallery.map((g) => (g.id === m.id ? { ...g, hearts: res.hearts } : g));
+        }
+        setBusy(false);
+        render();
+        toast(res && res.hearted ? `${m.name}에게 반짝을 보냈어요` : '반짝을 거뒀어요');
+      } catch (e) { setBusy(false); toast('반짝을 보내지 못했어요'); }
+    },
+    roomFriend: async () => {
+      const m = roomMember();
+      if (!m || !m.username) return;
+      try {
+        const res = await Cloud.requestFriend(m.username);
+        if (res === 'accepted') await refreshClub();
+        render();
+        toast({ sent: `${m.name}에게 공주단 신청을 보냈어요`, accepted: `${m.name}와 공주단이 됐어요!`, already: '이미 신청했거나 친구예요', limit: '대기 중인 신청이 너무 많아요' }[res] || '신청하지 못했어요');
+      } catch (e) { toast('신청하지 못했어요. 잠시 후 다시 해주세요'); }
+    },
+    unfriend: async () => {
+      const m = roomMember();
+      if (!m || !CLOUD) return;
+      if (!S.roomArm) { S.roomArm = true; render(); return; }
+      try {
+        await Cloud.unfriend(m.id);
+        await refreshClub();
+        go('home');
+        toast('공주단에서 내보냈어요');
+      } catch (e) { toast('처리하지 못했어요. 잠시 후 다시 해주세요'); }
+    },
+    delArm: () => { S.delArm = true; render(); },
+    delCancel: () => { S.delArm = false; render(); },
+    deleteAccount: async () => {
+      if (!CLOUD || S.busy) return;
+      const el = root.querySelector('[data-field="delId"]');
+      const typed = (el ? el.value : '').trim().toLowerCase().replace(/^@/, '');
+      if (typed !== Cloud.username) return toast('아이디가 맞지 않아요');
+      const uid = Cloud.user.id;
+      setBusy(true);
+      try {
+        await Cloud.deleteAccount();
+        try { localStorage.removeItem('poman.seen.' + uid); } catch (e) { /* 무시 */ }
+        S = { ...defaults(), screen: 'title' };
+        settled = false;
+        render();
+        toast('탈퇴했어요. 모든 기록을 지웠어요');
+      } catch (e) { setBusy(false); toast('탈퇴하지 못했어요. 잠시 후 다시 해주세요'); }
     },
     authMode: (v) => { S.authMode = v === 'login' ? 'login' : 'signup'; render(); },
     doAuth: async () => {
@@ -794,6 +931,10 @@ ${CLOUD ? `<p class="center small">로그인 아이디 <b>@${esc(Cloud.username)
     if (!el || el.disabled) return;
     const fn = ACT[el.dataset.act];
     if (fn) fn(el.dataset.val, el);
+  });
+  /* 카드처럼 role="button"인 요소도 키보드(Enter·Space)로 누를 수 있게 */
+  root.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[role="button"][data-act]')) { e.preventDefault(); e.target.click(); }
   });
   root.addEventListener('submit', (e) => {
     e.preventDefault();

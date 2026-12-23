@@ -13,10 +13,20 @@ window.PomanData = {
 
   /* 데모 친구 (공주단) */
   FRIENDS: [
-    { id: 'bora', name: '보라', gender: 'f', hair: '#3E3036', theme: 'night', pig: 0, streak: 8, today: 50, rate: 92, vis: 'friends' },
-    { id: 'yuri', name: '유리', gender: 'f', hair: '#C9A26B', theme: 'meadow', pig: 1, streak: 1, today: 62, rate: 71, vis: 'public' },
-    { id: 'dasom', name: '다솜', gender: 'f', hair: '#B0697E', theme: 'lace', pig: 0, streak: 4, today: 55, rate: 85, vis: 'friends' },
+    { id: 'bora', name: '보라', gender: 'f', hair: '#3E3036', theme: 'night', pig: 0, streak: 8, today: 50, rate: 92, vis: 'friends', visits: { today: 6, total: 212 }, hearts: 31 },
+    { id: 'yuri', name: '유리', gender: 'f', hair: '#C9A26B', theme: 'meadow', pig: 1, streak: 1, today: 62, rate: 71, vis: 'public', visits: { today: 3, total: 98 }, hearts: 12 },
+    { id: 'dasom', name: '다솜', gender: 'f', hair: '#B0697E', theme: 'lace', pig: 0, streak: 4, today: 55, rate: 85, vis: 'friends', visits: { today: 2, total: 64 }, hearts: 9 },
     { id: 'junho', name: '준호', gender: 'm', hair: '#4A3A33', theme: 'stripe', pig: 2, streak: 0, today: 52, rate: 57, vis: 'private' }
+  ],
+
+  /* 공주 갤러리 — 전체공개 카드 (데모) */
+  GALLERY: [
+    { id: 'g1', username: 'cherry_bl', name: '체리블라썸', gender: 'f', hair: '#B0697E', theme: 'meadow', pig: 0, streak: 12, today: 50, rate: 94, vis: 'public', hearts: 58, visits: { today: 14, total: 1203 } },
+    { id: 'g2', username: 'moonribbon', name: '달빛리본', gender: 'f', hair: '#3E3036', theme: 'night', pig: 0, streak: 5, today: 55, rate: 88, vis: 'public', hearts: 41, visits: { today: 9, total: 640 } },
+    { id: 'g3', username: 'jelly_mal', name: '말랑젤리', gender: 'f', hair: '#C9A26B', theme: 'lace', pig: 1, streak: 2, today: 62, rate: 73, vis: 'public', hearts: 17, visits: { today: 4, total: 188 } },
+    { id: 'yuri', username: 'yuri_yu', name: '유리', gender: 'f', hair: '#C9A26B', theme: 'meadow', pig: 1, streak: 1, today: 62, rate: 71, vis: 'public', hearts: 12, visits: { today: 3, total: 98 } },
+    { id: 'g4', username: 'lemon_soda', name: '레몬소다', gender: 'm', hair: '#4A3A33', theme: 'stripe', pig: 0, streak: 3, today: 80, rate: 66, vis: 'public', hearts: 8, visits: { today: 2, total: 71 } },
+    { id: 'g5', username: 'lavender_p', name: '라벤더', gender: 'f', hair: '#7B6A9E', theme: 'gingham', pig: 2, streak: 0, today: null, rate: 52, vis: 'public', hearts: 3, visits: { today: 1, total: 25 } }
   ],
 
   /* 오늘 뭐 먹지 룰렛 — 베스트 포만감별 추천 양 */

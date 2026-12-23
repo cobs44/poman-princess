@@ -339,3 +339,24 @@ h1, h2, h3, p { margin: 0; }
 .reqs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .req { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 12px; background: var(--ivory); }
 .req small { color: #7A5858; }
+
+/* ---------- 공주 갤러리 · 공주의 방 ---------- */
+.cardlink { display: block; border-radius: 16px; cursor: pointer; transition: transform .15s ease; }
+.cardlink:hover { transform: translateY(-2px) rotate(-.4deg); }
+.cardlink:focus-visible { outline: 3px solid var(--rose-d); outline-offset: 3px; }
+.galbtn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.gal__item { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.gal__heart { display: inline-flex; align-items: center; gap: 4px; font-family: var(--f-head); font-weight: 700; font-size: 13px; color: var(--rose-deep); background: var(--ivory); padding: 2px 10px; border-radius: 999px; border: 1px dashed var(--line); }
+.room__top { display: flex; align-items: center; gap: 6px; }
+.room__top .ttl { flex: 1; text-align: center; margin-right: 40px; }
+.hits { display: flex; justify-content: center; gap: 14px; }
+.hit { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.hit .label { font-size: 12px; color: #7A5858; letter-spacing: .08em; text-transform: uppercase; }
+.hit__row { display: flex; gap: 3px; padding: 5px 7px; border-radius: 999px; background: #5B3A3A; box-shadow: inset 0 2px 4px rgba(0, 0, 0, .35); }
+.hit__d { font-style: normal; font-family: var(--f-head); font-variant-numeric: lining-nums tabular-nums; font-weight: 700; font-size: 15px; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #5B3A3A; background: radial-gradient(circle at 35% 30%, #FFFFFF 0 18%, #F6E7EC 45%, #E3C6CF 100%); }
+.hits--s .hit__d { width: 16px; height: 16px; font-size: 12px; }
+.mystats { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 10px; border-radius: 16px; background: var(--ivory); border: 1px dashed var(--line); }
+.mystats > .label { font-size: 13px; color: var(--rose-deep); }
+.mystats small { flex-basis: 100%; text-align: center; color: #7A5858; font-size: 12px; }
+.danger { outline-color: var(--rose-d); }
+.linkbtn--quiet { font-size: 12px; opacity: .75; }
