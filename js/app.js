@@ -1,0 +1,815 @@
+/* 포만공주 — 앱 로직 (빌드 없이 동작하는 바닐라 JS)
+   - 이 기기 모드: config.js가 비어 있으면 기록을 브라우저 localStorage에 저장
+   - 서버 모드: config.js에 Supabase 정보가 있으면 아이디·비밀번호로 가입하고 서버(js/cloud.js)에 저장 */
+(function () {
+  const D = window.PomanData;
+  const A = window.Art;
+  const Cloud = window.Cloud || { on: false };
+  const Q = new URLSearchParams(location.search);
+  const DEMO = Q.get('demo') === '1';
+  /* 데모 주소(?demo=1)는 서버 설정과 상관없이 항상 이 기기 모드, 별도 저장 칸으로 보여줘요 */
+  const CLOUD = !!Cloud.on && !DEMO;
+  const LOCAL_KEY = 'poman.v1';
+  const KEY = DEMO ? 'poman.demo' : LOCAL_KEY;
+  const MEALS = ['아침', '점심', '저녁', '간식'];
+  const root = document.getElementById('app');
+  const toastEl = document.getElementById('toast');
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  const TABS = [['home', '공주단', 'home'], ['log', '기록', 'log'], ['roulette', '룰렛', 'wheel'], ['diary', '다이어리', 'diary'], ['me', '내 카드', 'card']];
+  const VIS = {
+    public: { ko: '전체공개', en: 'Public', desc: '모든 포만공주가 내 카드를 구경할 수 있어요' },
+    friends: { ko: '친구공개', en: 'Friends', desc: '초대한 공주단 친구만 내 카드를 봐요' },
+    private: { ko: '나만보기', en: 'Only me', desc: '기록은 나만, 순위엔 익명으로 나와요' }
+  };
+  const WORDS = { 20: '꼬르륵', 30: '살짝 허기', 55: '딱 좋아', 80: '든든해', 100: '터질 것 같아' };
+
+  /* ---------- 유틸 ---------- */
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dayKey = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const shortDate = (d = new Date()) => (d.getMonth() + 1) + '.' + d.getDate();
+  const avg = (list) => (list && list.length ? Math.round(list.reduce((a, l) => a + l.v, 0) / list.length) : null);
+  const parseKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  const addDays = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; };
+  function seeded(seed) { let x = seed; return () => ((x = (x * 9301 + 49297) % 233280) / 233280); }
+
+  /* ---------- 상태 ---------- */
+  const blankDraft = () => ({ name: '', gender: 'f', hair: D.HAIRS[0], theme: 'gingham', cur: '', goal: '', vis: 'friends' });
+  function defaults() {
+    return { profile: null, logs: {}, diary: [], lastSeen: null, club: [], pending: [], authMode: 'signup', busy: false, screen: 'loading', meal: '점심', pick: 55, diaryTab: 'me', diaryMode: 'acro', spinDeg: 0, spinResult: null, resetArm: false, draft: blankDraft() };
+  }
+  function load() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (saved && typeof saved === 'object') return { ...defaults(), ...saved, screen: 'loading' };
+    } catch (e) { /* 저장 데이터가 깨졌으면 새로 시작 */ }
+    return defaults();
+  }
+  /* 서버 모드에선 로그인 전까지 빈 상태로 시작해요 (이 기기에 남은 기록은 가입할 때 옮겨요) */
+  let S = CLOUD ? defaults() : load();
+  /* 미리보기용: ?demo=1 은 데모 공주 프로필을 만들고, #title·#home 같은 해시는 그 화면에서 시작해요 */
+  (function previewHooks() {
+    const q = Q;
+    if (DEMO && !S.profile) {
+      S.profile = { name: '딸기우유공주', gender: 'f', hair: D.HAIRS[0], theme: 'gingham', cur: '58', goal: '52', vis: 'friends', created: Date.now() - 11 * 86400000, demo: true };
+      S.logs = { [dayKey()]: [{ meal: '아침', v: 30 }, { meal: '점심', v: 55 }] };
+    }
+    /* ?streak=N : 어제까지 N일 연속 성공한 기록, ?fails=N : 그 뒤 최근 N일 연속 넘친 기록을 만들어요 */
+    const okDays = Math.min(30, Number(q.get('streak')) || 0), badDays = Math.min(30, Number(q.get('fails')) || 0);
+    if (S.profile && (okDays || badDays)) {
+      const logs = { ...S.logs };
+      for (let i = 1; i <= badDays + okDays; i++) {
+        logs[dayKey(addDays(new Date(), -i))] = i <= badDays ? [{ meal: '저녁', v: 100 }] : [{ meal: '점심', v: 55 }];
+      }
+      S.logs = logs;
+      S.profile = { ...S.profile, created: Math.min(S.profile.created, addDays(new Date(), -(badDays + okDays)).getTime()) };
+    }
+    if (q.get('tab') && D.FRIENDS.some((f) => f.id === q.get('tab'))) S.diaryTab = q.get('tab');
+    if (q.get('spin') && D.MENU[Number(q.get('spin'))]) S.spinResult = Number(q.get('spin'));
+    const h = location.hash.slice(1);
+    if (['title', 'onboard', 'home', 'log', 'roulette', 'diary', 'me'].includes(h)) S.screen = h;
+  })();
+  function save() {
+    if (CLOUD) {
+      /* 서버 모드: 기록은 서버에 저장하고, 이 기기엔 '마지막으로 본 날'만 남겨요 */
+      if (Cloud.user) try { localStorage.setItem('poman.seen.' + Cloud.user.id, S.lastSeen || ''); } catch (e) { /* 무시 */ }
+      return;
+    }
+    const { profile, logs, diary, lastSeen } = S;
+    try { localStorage.setItem(KEY, JSON.stringify({ profile, logs, diary, lastSeen })); } catch (e) { /* 저장 공간 없음: 무시 */ }
+  }
+  function go(screen, extra = {}) { S = { ...S, ...extra, screen, resetArm: false }; render(); }
+
+  /* ---------- 계산 ---------- */
+  function bestOf(p) {
+    const c = parseFloat(p && p.cur), g = parseFloat(p && p.goal);
+    if (c > 0 && g > 0 && c > g) { const r = (c - g) / c; return r >= 0.1 ? 55 : r >= 0.05 ? 65 : 75; }
+    return 80;
+  }
+  const best = () => bestOf(S.profile);
+  const todayLogs = () => S.logs[dayKey()] || [];
+  function rateOf(logs, b) {
+    const days = Object.values(logs).filter((d) => d && d.length);
+    if (!days.length) return 0;
+    return Math.round((days.filter((d) => avg(d) <= b + 10).length / days.length) * 100);
+  }
+  const myRate = () => rateOf(S.logs, best());
+  /* 하루 판정: 끝난 날(어제까지)을 날짜순으로 훑어 꿀꿀 자수와 연속 성공을 계산
+     - 성공(평균 ≤ 베스트+10): 연속 +1, 성공 3일이 쌓일 때마다 자수 하나가 풀림
+     - 넘침: 자수 +1 (최대 3: 코 → 귀 → 꼬리), 연속 0
+     - 기록 없는 날: 자수는 그대로, 연속만 끊김
+     - 오늘은 아직 안 끝났으니 자수엔 반영하지 않고, 지금까지 성공이면 연속에만 +1 */
+  const judge = () => judgeLogs(S.logs, best());
+  function judgeLogs(logs, b) {
+    const today = dayKey();
+    const keys = Object.keys(logs).filter((k) => k < today && logs[k].length).sort();
+    let pig = 0, streak = 0, run = 0;
+    const days = [];
+    if (keys.length) {
+      const end = parseKey(today);
+      for (let d = parseKey(keys[0]); d < end; d = addDays(d, 1)) {
+        const k = dayKey(d);
+        const a = avg(logs[k]);
+        let r;
+        if (a == null) { r = 'rest'; streak = 0; run = 0; }
+        else if (a <= b + 10) { r = 'ok'; streak++; run++; if (run === 3) { pig = Math.max(0, pig - 1); run = 0; } }
+        else { r = 'fail'; pig = Math.min(3, pig + 1); streak = 0; run = 0; }
+        days.push({ k, r, a });
+      }
+    }
+    const t = avg(logs[today]);
+    const todayOk = t != null && t <= b + 10;
+    return { pig, streak: streak + (todayOk ? 1 : 0), toUnpig: pig > 0 ? 3 - run : 0, days };
+  }
+  function me() {
+    const p = S.profile;
+    const j = judge();
+    return { id: 'me', me: true, name: p.name, gender: p.gender, hair: p.hair, theme: p.theme, pig: j.pig, streak: j.streak, toUnpig: j.toUnpig, today: avg(todayLogs()), rate: myRate(), vis: p.vis, best: best() };
+  }
+  /* 서버에서 받은 친구 카드 → 화면용 멤버. 서버 규칙으로 이미 검사하지만, 화면에 쓰기 전에 한 번 더 걸러요 */
+  function memberFrom(f) {
+    const logs = {};
+    Object.entries(f.days || {}).forEach(([k, v]) => {
+      const n = Number(v);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(n) && n >= 0 && n <= 100) logs[k] = [{ meal: '', v: Math.round(n) }];
+    });
+    const b = Math.min(100, Math.max(20, Math.round(Number(f.best)) || 80));
+    const j = judgeLogs(logs, b);
+    return {
+      id: String(f.id), username: f.username ? String(f.username) : null, name: f.name ? String(f.name) : '익명 공주',
+      gender: f.gender === 'm' ? 'm' : 'f',
+      hair: /^#[0-9a-f]{6}$/i.test(f.hair) ? f.hair : D.HAIRS[0],
+      theme: D.THEMES.some((t) => t.id === f.theme) ? f.theme : 'gingham',
+      vis: VIS[f.vis] ? f.vis : 'private',
+      pig: j.pig, streak: j.streak, toUnpig: j.toUnpig, today: avg(logs[dayKey()]), rate: rateOf(logs, b), best: b
+    };
+  }
+  const friends = () => (CLOUD ? S.club : D.FRIENDS);
+  const members = () => [me(), ...friends()];
+  const rarity = (m) => (m.streak >= 7 ? 'UR' : m.streak >= 3 ? 'SR' : 'R');
+  function status(m, b) {
+    if (m.today == null) return { key: 'dreamer', en: 'The Dreamer', ko: '꿈꾸는 공주', order: '첫 끼를 기록하고 카드를 깨우기' };
+    if (m.today <= b + 10 && m.pig > 0) return { key: 'comeback', en: 'The Comeback', ko: '회복 중인 공주', order: m.toUnpig ? `${m.toUnpig}일 더 성공하면 자수 하나가 풀려요` : '3일 연속 성공하면 자수가 풀려요' };
+    if (m.today <= b) return { key: 'star', en: 'The Star', ko: '반짝 공주', order: '오늘처럼만! 별 하나 추가' };
+    if (m.today <= b + 10) return { key: 'balance', en: 'The Balance', ko: '균형의 공주', order: '다음 끼는 한 숟갈 덜기' };
+    return { key: 'piglet', en: 'The Piglet', ko: '꿀꿀 공주', order: '내일 아침은 30%로 리셋' };
+  }
+  const dayCount = () => (S.profile ? Math.floor((Date.now() - S.profile.created) / 86400000) + 1 : 1);
+  const inviteCode = () => 'PRIN-' + String([...(S.profile ? S.profile.name : 'x')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9000, 7) + 1000);
+
+  /* ---------- 공통 조각 ---------- */
+  const beads = (cls = '') => `<div class="beads ${cls}" aria-hidden="true"></div>`;
+  const stitch = (cls = '') => `<div class="xs ${cls}" aria-hidden="true"></div>`;
+  const titleBlock = (script, ko, tag = 'h2') => `<div class="ttl"><span class="script">${script}</span><${tag} class="ttl__ko">${ko}</${tag}></div>`;
+
+  function card(m, idx, b, size = 'mini') {
+    const priv = !m.me && m.vis === 'private';
+    /* 나만보기 친구: 이름·오늘 상태·성공률을 가리고 '비밀의 공주'로 */
+    const st = priv ? { key: 'secret', en: 'The Secret', ko: '비밀의 공주', order: '' } : status(m, m.best || b);
+    const r = rarity(m);
+    const name = priv ? '익명 공주' : m.name;
+    const filled = priv ? 0 : Math.round(m.rate / 20);
+    const hearts = Array.from({ length: 5 }, (_, i) => A.heart(size === 'mini' ? 11 : 15, i < filled ? '#E7AABA' : '#FBF8F4')).join('');
+    const ava = A.avatar({ gender: m.gender, pig: m.pig, hair: m.hair, size: size === 'mini' ? 96 : 200, tiara: r === 'UR' });
+    const stick = [
+      `<span class="stk stk--a">${A.cherry(size === 'mini' ? 18 : 30)}</span>`,
+      r !== 'R' ? `<span class="stk stk--b">${A.star(size === 'mini' ? 14 : 22, '#E9CF86')}</span>` : '',
+      r === 'UR' ? `<span class="stk stk--c">${A.puffyHeart(size === 'mini' ? 18 : 30)}</span>` : ''
+    ].join('');
+    const today = priv ? '비공개' : m.today == null ? '기록 전' : '오늘 ' + m.today + '%';
+    const foot = size === 'full'
+      ? `<dl class="pcard__fields"><div><dt>이름</dt><dd>${esc(name)}</dd></div><div><dt>오늘의 주문</dt><dd>${esc(st.order)}</dd></div><div><dt>연속 성공</dt><dd>${m.streak}일 · 성공률 ${m.rate}%</dd></div></dl>`
+      : `<div class="pcard__name"><b>${esc(name)}${m.me ? ' <small>(나)</small>' : ''}</b><span>${today}</span></div>`;
+    return `<article class="pcard pcard--${size} r-${r}" aria-label="${esc(name)} 카드, ${r} 등급, ${st.ko}">
+<div class="pcard__frame"><div class="pcard__inner">
+<header class="pcard__top"><span>Poman Princess</span><i></i><b class="pcard__rar">${r}</b></header>
+<div class="pcard__hearts" aria-label="성공률 ${m.rate}%">${hearts}</div>
+<div class="pcard__win theme-${m.theme}"><span class="pcard__num">${ROMAN[idx] || idx + 1}</span>${stick}<div class="pcard__ava${priv ? ' is-private' : ''}">${ava}</div></div>
+<div class="pcard__plate"><b>${st.en}</b><span>${st.ko}</span></div>
+${foot}
+</div></div></article>`;
+  }
+
+  function appHeader() {
+    return `<header class="apphead"><button class="apphead__logo script" data-act="toTitle" aria-label="타이틀 화면으로">Poman Princess</button><span class="label apphead__day">Day ${dayCount()}</span></header>`;
+  }
+  function tabbar() {
+    return `<nav class="tabbar" aria-label="메뉴">${stitch('tabbar__stitch')}<div class="tabbar__row">${TABS.map(([id, label, ic]) => `<button class="tab${S.screen === id ? ' is-on' : ''}" data-act="tab" data-val="${id}"${S.screen === id ? ' aria-current="page"' : ''}><span class="tab__ic">${A.icon(ic)}</span><span>${label}</span></button>`).join('')}</div></nav>`;
+  }
+  const shell = (body) => `<section class="screen screen--tab linen">${appHeader()}<div class="screen__body">${body}</div></section>${tabbar()}`;
+
+  /* ---------- 1. 로딩 (ref07 분석: 부푼 젤리 로고 · 사선 스트라이프 · 하프톤 · 떠다니는 하트 · 진행바) ---------- */
+  function viewLoading() {
+    const floaters = [
+      [8, 14, 46, 0], [80, 10, 30, 1], [14, 66, 26, 2], [78, 60, 52, 3], [44, 84, 22, 4], [88, 34, 20, 1]
+    ].map(([x, y, s, d]) => `<span class="float" style="left:${x}%;top:${y}%;animation-delay:-${d * 0.7}s">${A.puffyHeart(s)}</span>`).join('');
+    const sparks = [[22, 24, 18], [68, 22, 14], [30, 74, 12], [62, 78, 20], [90, 50, 12], [6, 42, 14]]
+      .map(([x, y, s], i) => `<span class="spark" style="left:${x}%;top:${y}%;animation-delay:-${i * 0.4}s">${A.star(s, '#FFFFFF')}</span>`).join('');
+    return `<section class="screen loading" aria-label="로딩 중">
+<div class="loading__ribbon" aria-hidden="true"></div><div class="loading__dots" aria-hidden="true"></div>
+${floaters}${sparks}
+<div class="loading__center">
+<span class="pill-badge">vol. 01</span>
+<h1 class="jelly"><span>Poman</span><span>Princess</span></h1>
+<p class="loading__ko">포만공주</p>
+<div class="pearlbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="불러오는 중">${Array.from({ length: 14 }, () => '<i></i>').join('')}</div>
+<p class="label loading__txt"><span id="loadTxt">Loading</span> <span id="loadPct">0%</span></p>
+<button class="btn btn--glossy loading__start" data-act="toTitle" hidden>START</button>
+</div>
+<p class="label loading__copy">© 2026 Poman Princess Club</p>
+</section>`;
+  }
+  let loadTimer = null;
+  function runLoading() {
+    clearTimeout(loadTimer);
+    let p = 0;
+    const bar = root.querySelector('.pearlbar');
+    const pearls = bar ? [...bar.children] : [];
+    const step = () => {
+      if (S.screen !== 'loading') return;
+      p = Math.min(100, p + (reduce.matches ? 100 : 3 + Math.random() * 8));
+      const n = Math.round((p / 100) * pearls.length);
+      pearls.forEach((el, i) => el.classList.toggle('on', i < n));
+      bar.setAttribute('aria-valuenow', String(Math.round(p)));
+      root.querySelector('#loadPct').textContent = Math.round(p) + '%';
+      if (p < 100) { loadTimer = setTimeout(step, 110); return; }
+      root.querySelector('#loadTxt').textContent = 'Ready';
+      const btn = root.querySelector('.loading__start');
+      btn.hidden = false;
+      btn.focus();
+    };
+    loadTimer = setTimeout(step, 250);
+  }
+
+  /* ---------- 2. 타이틀 (ref11 별밤·리본달·원형으로 도는 토끼 / ref06 메뉴 알약 버튼 / ref05 진주 줄·PUSH START·카피라이트) ---------- */
+  function viewTitle() {
+    const rnd = seeded(7);
+    const stars = Array.from({ length: 34 }, () => {
+      const s = 6 + Math.round(rnd() * 10);
+      return `<span class="tstar" style="left:${Math.round(rnd() * 96)}%;top:${Math.round(rnd() * 96)}%;animation-delay:-${(rnd() * 3).toFixed(1)}s">${A.star(s, '#F3DE9E')}</span>`;
+    }).join('');
+    const orbitMembers = [
+      { gender: 'f', hair: '#8A5A4A' }, { gender: 'f', hair: '#3E3036' }, { gender: 'f', hair: '#C9A26B' },
+      { gender: 'm', hair: '#4A3A33' }, { gender: 'f', hair: '#B0697E' }
+    ];
+    const orbit = orbitMembers.map((m, i) => `<span class="orbit__item" style="--a:${i * 72}deg"><span class="orbit__face">${A.avatar({ ...m, size: 50 })}</span></span>`).join('');
+    const has = !!S.profile;
+    const items = [
+      ['start', CLOUD && !Cloud.user ? '가입하기' : '처음부터', CLOUD && !Cloud.user ? 'Join the club' : 'New story'],
+      ['continue', CLOUD && !Cloud.user ? '로그인' : '이어하기', has ? esc(S.profile.name) + ' · Day ' + dayCount() : CLOUD ? 'Log in' : 'Continue', !has && !CLOUD],
+      ['roulette', '오늘 뭐 먹지?', "Today's menu"],
+      ['diary', '공주단 다이어리', 'Friendship diary'],
+      ['album', '카드 앨범', 'Card album ♡']
+    ];
+    return `<section class="screen title">
+${stars}
+<div class="pearlstrand pearlstrand--l" aria-hidden="true"></div><div class="pearlstrand pearlstrand--r" aria-hidden="true"></div>
+<div class="title__inner">
+<div class="title__moon">${A.moon(56)}</div>
+<h1 class="title__logo script">Poman<br>Princess</h1>
+<p class="title__ko">포만공주</p>
+<p class="label title__sub">— entre estrellas, a little diet club —</p>
+<div class="orbit" aria-hidden="true"><div class="orbit__ring"></div><div class="orbit__spin">${orbit}</div><span class="orbit__center">${A.bow(44, '#F3DE9E')}</span></div>
+<nav class="menu" aria-label="타이틀 메뉴">${items.map(([act, ko, en, dis]) => `<button class="menu__btn" data-act="menu" data-val="${act}"${dis ? ' disabled' : ''}><b>${ko}</b><span class="label">${en}</span></button>`).join('')}</nav>
+</div>
+<p class="label title__copy">© 2026 Poman Princess Club · press a ribbon to start</p>
+</section>`;
+  }
+
+  /* ---------- 3. 공주 등록증 ---------- */
+  function viewOnboard() {
+    const d = S.draft;
+    const preview = { id: 'me', me: true, name: d.name.trim() || '이름을 지어줘요', gender: d.gender, hair: d.hair, theme: d.theme, pig: 0, streak: 0, today: null, rate: 80, vis: d.vis };
+    return `<section class="screen linen onboard">
+<button class="iconbtn" data-act="toTitle" aria-label="뒤로">${A.icon('back')}</button>
+${titleBlock('Welcome, princess', '공주 등록증 만들기', 'h1')}
+<div class="onboard__preview">${card(preview, 4, bestOf(d), 'mini')}</div>
+<label class="fld"><span>닉네임</span><input class="field" data-field="name" maxlength="12" value="${esc(d.name)}" placeholder="예) 딸기우유공주" autocomplete="off"></label>
+<div class="fld"><span>나는</span><div class="row">
+<button class="chip grow${d.gender === 'f' ? ' is-on' : ''}" data-act="draft" data-key="gender" data-val="f">공주</button>
+<button class="chip grow${d.gender === 'm' ? ' is-on peri' : ''}" data-act="draft" data-key="gender" data-val="m">왕자</button></div></div>
+<div class="fld"><span>머리색</span><div class="row swatches">${D.HAIRS.map((h) => `<button class="swatch${d.hair === h ? ' is-on' : ''}" style="background:${h}" data-act="draft" data-key="hair" data-val="${h}" aria-label="머리색 ${h}"></button>`).join('')}</div></div>
+<div class="fld"><span>카드 배경</span><div class="row themes">${D.THEMES.map((t) => `<button class="themechip theme-${t.id}${d.theme === t.id ? ' is-on' : ''}" data-act="draft" data-key="theme" data-val="${t.id}"><span>${t.label}</span></button>`).join('')}</div></div>
+<div class="row">
+<label class="fld grow"><span>지금 몸무게</span><input class="field" data-field="cur" inputmode="decimal" value="${esc(d.cur)}" placeholder="kg"></label>
+<label class="fld grow"><span>목표 몸무게</span><input class="field" data-field="goal" inputmode="decimal" value="${esc(d.goal)}" placeholder="kg"></label>
+</div>
+<div class="gingham-frame"><div class="besttip"><div><span class="script">Your best fullness</span><small>끼니마다 여기서 멈추면 베스트</small></div><b id="bestTip">${bestOf(d)}%</b></div></div>
+<div class="fld"><span>내 카드 공개 범위</span>${Object.entries(VIS).map(([id, v]) => `<button class="opt${d.vis === id ? ' is-on' : ''}" data-act="draft" data-key="vis" data-val="${id}"><span class="label">${v.en}</span><span><b>${v.ko}</b><small>${v.desc}</small></span></button>`).join('')}</div>
+<p class="note">몸무게는 공개 범위와 상관없이 나만 봐요.</p>
+<button class="btn btn--rose btn--lg" data-act="finishOnboard">공주단 입장하기</button>
+</section>`;
+  }
+
+  /* ---------- 4. 홈 ---------- */
+  function viewHome() {
+    const b = best();
+    const list = members();
+    const done = list.filter((m) => m.today != null && m.today <= (m.best || b) + 10).length;
+    const t = avg(todayLogs());
+    const msg = t == null ? '아직 기록이 없어요. 첫 끼를 기록해 봐요.' : t <= b + 10 ? `오늘 평균 ${t}%. 이대로면 오늘도 반짝 공주.` : `오늘 평균 ${t}%. 저녁은 가볍게 멈춰봐요.`;
+    const rank = [...list].sort((x, y) => y.rate - x.rate);
+    const medal = ['#EBD7A0', '#E6E3E8', '#EBCBB2'];
+    return shell(`
+<div class="patch fullcard">
+<div class="fullcard__top">${titleBlock("Today's fullness", '오늘의 베스트 포만감')}<b class="big">${b}%</b></div>
+<div class="gauge"><div class="gauge__fill" style="width:${Math.min(t || 0, 100)}%"></div><div class="gauge__best" style="left:${b}%"></div></div>
+<p class="small">${msg}</p>
+</div>
+<div class="sechead">${titleBlock('Our little club', '우리 공주단 바인더')}<span class="label rose">Set ${done} / ${list.length}</span></div>
+<div class="binder gingham${done === list.length ? ' is-complete' : ''}">${beads('binder__beads')}
+${done === list.length ? '<div class="setdone script">Sparkle set complete!</div>' : ''}
+<div class="binder__grid">${list.map((m, i) => card(m, i, b, 'mini')).join('')}</div></div>
+<p class="center small">${list.length === 1 ? '아직 바인더에 내 카드뿐이에요. 아래에서 친구를 추가해 카드를 모아요.' : '공주단 모두 오늘 성공하면 바인더가 <b>반짝 세트</b>로 바뀌어요.<br>넘친 날엔 그 카드에 돼지 코 자수가 놓여요.'}</p>
+<div class="sechead">${titleBlock('Weekly ranking', '이번 주 공주 순위')}</div>
+<ol class="patch rank">${rank.map((m, i) => `<li><span class="rank__pos label" style="background:${medal[i] || '#F3EDE4'}">${i + 1}</span><b>${!m.me && m.vis === 'private' ? '익명 공주' : esc(m.name)}${m.me ? ' (나)' : ''}</b><span>성공 ${m.rate}%</span></li>`).join('')}</ol>
+${CLOUD ? friendPanel() : `<button class="btn btn--peri btn--lg" data-act="invite">친구 초대하고 카드 모으기 · ${inviteCode()}</button>`}`);
+  }
+  function friendPanel() {
+    const reqs = S.pending.map((p) => `<li class="req"><span class="grow"><b>${esc(p.name || '새 공주')}</b> <small>@${esc(p.username)}</small></span><button class="chip is-on" data-act="respond" data-val="${esc(p.id)}" data-key="yes">수락</button><button class="chip" data-act="respond" data-val="${esc(p.id)}" data-key="no">거절</button></li>`).join('');
+    return `<div class="patch friendpanel">${titleBlock('Invite a friend', '공주단 친구 추가')}
+<p class="small">내 아이디 <b class="rose">@${esc(Cloud.username)}</b>를 알려주거나, 친구 아이디로 신청해요. 친구가 수락하면 서로의 카드가 바인더에 들어와요.</p>
+<form class="row" data-form="friend"><input class="field grow" data-field="friendId" maxlength="17" placeholder="친구 아이디" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="친구 아이디"><button class="btn btn--peri" type="submit">신청</button></form>
+${reqs ? `<b class="h">받은 신청</b><ul class="reqs">${reqs}</ul>` : ''}
+<button class="linkbtn" data-act="copyId">내 아이디 복사하기</button></div>`;
+  }
+
+  /* ---------- 가입 · 로그인 (서버 모드) ---------- */
+  function viewAuth() {
+    const up = S.authMode === 'signup';
+    return `<section class="screen linen onboard auth">
+<button class="iconbtn" data-act="toTitle" aria-label="뒤로">${A.icon('back')}</button>
+${titleBlock(up ? 'Join the club' : 'Welcome back', up ? '공주단 가입하기' : '로그인', 'h1')}
+<div class="row seg" role="tablist"><button class="chip grow${up ? ' is-on' : ''}" role="tab" aria-selected="${up}" data-act="authMode" data-val="signup">가입하기</button><button class="chip grow${up ? '' : ' is-on'}" role="tab" aria-selected="${!up}" data-act="authMode" data-val="login">로그인</button></div>
+<form class="authform" data-form="auth" novalidate>
+<label class="fld"><span>아이디</span><input class="field" data-field="uid" maxlength="16" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="영문 소문자·숫자·_ 4~16자"></label>
+<label class="fld"><span>비밀번호</span><input class="field" type="password" data-field="pw" maxlength="72" autocomplete="${up ? 'new-password' : 'current-password'}" placeholder="8자 이상"></label>
+${up ? `<label class="fld"><span>비밀번호 확인</span><input class="field" type="password" data-field="pw2" maxlength="72" autocomplete="new-password"></label>
+<label class="check"><input type="checkbox" data-field="age"><span>만 14세 이상이에요</span></label>
+<p class="note">아이디와 비밀번호만 받아요. 이메일을 받지 않아서 <b>비밀번호를 잊으면 스스로 찾을 수 없어요.</b> 꼭 기억해 주세요.</p>` : ''}
+<button class="btn btn--rose btn--lg" type="submit" data-busy>${up ? '가입하고 공주 등록증 만들기' : '로그인'}</button>
+</form>
+</section>`;
+  }
+
+  /* ---------- 5. 포만감 기록 ---------- */
+  function viewLog() {
+    const b = best();
+    const logs = todayLogs();
+    return shell(`
+<div class="patch logcard">
+<div class="center">${titleBlock('How full are you?', '지금 배가 얼마나 불러요?')}</div>
+<div class="row meals">${['아침', '점심', '저녁', '간식'].map((m) => `<button class="chip${S.meal === m ? ' is-on peri' : ''}" data-act="meal" data-val="${m}">${m}</button>`).join('')}</div>
+<div class="pickbig"><b>${S.pick}%</b><span class="label">${WORDS[S.pick]}</span></div>
+${stitch('soft')}
+<div class="fulls">${[20, 30, 55, 80, 100].map((v) => `<button class="opt opt--row${S.pick === v ? ' is-on' : ''}" data-act="pick" data-val="${v}"><b class="opt__num">${v}</b><span>${WORDS[v]}</span><span class="label rose">${v <= b ? (b - v <= 15 ? 'best' : '') : 'too much'}</span></button>`).join('')}</div>
+</div>
+<button class="btn btn--rose btn--lg" data-act="saveLog">기록하기</button>
+<div class="patch todaylist"><b class="h">오늘의 기록</b>
+${logs.length ? logs.map((l, i) => `<div class="todaylist__row"><span>${esc(l.meal)}</span><span>${l.v}%</span><button class="iconbtn iconbtn--s" data-act="delLog" data-val="${i}" aria-label="${esc(l.meal)} 기록 지우기">${A.icon('close', 16)}</button></div>`).join('') : '<p class="small">아직 없어요. 첫 끼를 기록해 봐요.</p>'}
+</div>`);
+  }
+
+  /* ---------- 6. 룰렛 (ref12 분석: 손글씨 라벨 + 그림 아이콘이 든 파이 조각, 화살표 바늘) ---------- */
+  function wheelSVG() {
+    const n = D.MENU.length, cx = 150, cy = 150, R = 140;
+    const pt = (deg, r) => { const a = ((deg - 90) * Math.PI) / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
+    const parts = D.MENU.map((m, i) => {
+      const a0 = (360 / n) * i, a1 = a0 + 360 / n, mid = a0 + 180 / n;
+      const [x0, y0] = pt(a0, R), [x1, y1] = pt(a1, R), [ix, iy] = pt(mid, 112), [tx, ty] = pt(mid, 78);
+      return `<path d="M${cx} ${cy}L${x0.toFixed(1)} ${y0.toFixed(1)}A${R} ${R} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}Z" fill="${i % 2 ? '#FBF8F4' : '#F6DCE3'}" stroke="#DDA9B6" stroke-width="1.2" stroke-dasharray="4 3"/>
+<g transform="translate(${(ix - 13).toFixed(1)} ${(iy - 13).toFixed(1)})">${A.food(m.icon, 26).replace('<svg', '<svg x="0" y="0"')}</g>
+<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" class="wheel__txt">${m.name}</text>`;
+    }).join('');
+    return `<svg class="wheel__svg" viewBox="0 0 300 300" role="img" aria-label="메뉴 룰렛: ${D.MENU.map((m) => m.name).join(', ')}">
+<circle cx="150" cy="150" r="146" fill="#FBF8F4" stroke="#E7AABA" stroke-width="6"/>${parts}
+<circle cx="150" cy="150" r="24" fill="#E7AABA" stroke="#FBF8F4" stroke-width="4"/></svg>`;
+  }
+  function resultHTML() {
+    const r = S.spinResult;
+    if (r == null) return '<p class="small center">바늘이 멈춘 메뉴와, 내 베스트 포만감에 맞는 양을 알려줘요.</p>';
+    const m = D.MENU[r], b = best();
+    return `<div class="patch result pop"><span class="script">Today is…</span><b class="h result__name">${m.name}</b>
+<p>베스트 포만감 <b class="rose">${b}%</b>라면 <b>${m.amt[b]}</b></p>
+<button class="btn btn--rose" data-act="logFromSpin">먹고 나서 기록하기</button></div>`;
+  }
+  function viewRoulette() {
+    return shell(`
+<div class="center">${titleBlock("What's for today?", '오늘은 뭘 먹을까?')}</div>
+<div class="wheel">
+<div class="wheel__pin" aria-hidden="true"></div>
+<div class="wheel__rot" id="wheelRot" style="transform:rotate(${S.spinDeg}deg)">${wheelSVG()}</div>
+<span class="wheel__hub" aria-hidden="true">${A.heart(20, '#FBF8F4', '#FBF8F4')}</span>
+</div>
+<button class="btn btn--rose btn--lg" data-act="spin" id="spinBtn">돌려 돌려 ♡</button>
+<div id="spinResult">${resultHTML()}</div>`);
+  }
+  let spinning = false;
+  function spin() {
+    if (spinning) return;
+    const n = D.MENU.length, seg = 360 / n;
+    const idx = Math.floor(Math.random() * n);
+    const want = (360 - (idx * seg + seg / 2)) % 360;
+    const cur = ((S.spinDeg % 360) + 360) % 360;
+    const target = S.spinDeg + 360 * 5 + ((want - cur + 360) % 360);
+    const rot = root.querySelector('#wheelRot');
+    const btn = root.querySelector('#spinBtn');
+    S.spinDeg = target;
+    const finish = () => {
+      spinning = false;
+      S.spinResult = idx;
+      btn.disabled = false;
+      root.querySelector('#spinResult').innerHTML = resultHTML();
+    };
+    if (reduce.matches) { rot.style.transform = `rotate(${target}deg)`; finish(); return; }
+    spinning = true;
+    btn.disabled = true;
+    rot.classList.add('is-spinning');
+    rot.style.transform = `rotate(${target}deg)`;
+    rot.addEventListener('transitionend', function done() { rot.removeEventListener('transitionend', done); rot.classList.remove('is-spinning'); finish(); });
+  }
+
+  /* ---------- 7. 다이어리 (ref13 분석: 스프링 노트 · 오른쪽 인덱스 탭 · 첫 글자 강조 삼행시 · Best Friend 필기체) ---------- */
+  function entryHTML(e, fromName) {
+    const body = e.acro
+      ? e.lines.map((l, i) => `<p class="acro"><b>${esc(e.heads[i] || '')}</b>${esc(l)}</p>`).join('')
+      : `<p>${esc(e.lines[0])}</p>`;
+    return `<article class="entry"><header><span class="label">From. ${esc(fromName)}</span><span class="label">${esc(e.date)}</span></header>${body}<span class="entry__heart">${A.heart(14)}</span></article>`;
+  }
+  const headsOf = (f) => [...f.name.replace(/\s/g, '')].slice(0, 12);
+  const acroOK = (f) => !(CLOUD && f.vis === 'private') && headsOf(f).length > 0;
+  const diaryFrom = (r) => ({
+    id: r.id, from: String(r.author), to: String(r.target), acro: !!r.acro,
+    heads: Array.isArray(r.heads) ? r.heads.map(String) : [], lines: Array.isArray(r.lines) ? r.lines.map(String) : [''],
+    date: shortDate(new Date(r.created_at))
+  });
+  function viewDiary() {
+    const tab = S.diaryTab;
+    const friend = friends().find((f) => f.id === tab);
+    const tabs = [{ id: 'me', label: '나', color: '#E7AABA' }, ...friends().map((f, i) => ({ id: f.id, label: f.vis === 'private' && CLOUD ? '?' : f.name.slice(0, 1), color: ['#C9D4EA', '#F3DE9E', '#D8E6C8', '#EBCBB2'][i % 4] }))];
+    let page;
+    if (!friend) {
+      const nameOf = (id) => (friends().find((f) => f.id === id) || {}).name || '익명 공주';
+      const list = CLOUD
+        ? S.diary.filter((e) => e.to === Cloud.user.id).map((e) => ({ ...e, fromName: nameOf(e.from) })).reverse()
+        : D.SEED_DIARY.map((e) => ({ ...e, fromName: nameOf(e.from) }));
+      page = `<div class="nb__head"><span class="script">Best friends</span><b class="h">나에게 온 응원</b></div>
+${list.length ? list.map((e) => entryHTML(e, e.fromName)).join('') : '<p class="small">아직 받은 응원이 없어요.</p>'}
+<p class="small">${friends().length ? '친구 탭을 눌러 응원 삼행시를 남겨보세요.' : '공주단 친구를 추가하면 여기에 친구 탭이 생겨요.'}</p>`;
+    } else {
+      if (!acroOK(friend)) S.diaryMode = 'memo';
+      const heads = headsOf(friend);
+      const mine = S.diary.filter((e) => e.to === friend.id && (!CLOUD || e.from === Cloud.user.id));
+      const myName = S.profile ? S.profile.name : '나';
+      const form = S.diaryMode === 'acro'
+        ? `<div class="acroform">${heads.map((h, i) => `<label class="acroform__row"><b aria-hidden="true">${esc(h)}</b><input class="field field--line" data-field="acro${i}" maxlength="24" placeholder="${esc(h)}(으)로 시작하는 한 줄" aria-label="${esc(h)}로 시작하는 줄"></label>`).join('')}</div>`
+        : `<label class="memo"><textarea class="field field--memo" data-field="memo" maxlength="80" rows="3" placeholder="오늘의 응원 한마디"></textarea><span class="label memo__count" id="memoCount">0/80</span></label>`;
+      page = `<div class="nb__head"><span class="script">To. ${esc(friend.name)}</span><b class="h">${S.diaryMode === 'acro' ? heads.length + '행시로' : '한마디로'} 응원 남기기</b></div>
+<div class="row seg">${acroOK(friend) ? `<button class="chip${S.diaryMode === 'acro' ? ' is-on' : ''}" data-act="diaryMode" data-val="acro">${heads.length}행시</button>` : ''}<button class="chip${S.diaryMode === 'memo' ? ' is-on' : ''}" data-act="diaryMode" data-val="memo">한마디</button></div>
+${form}
+<button class="btn btn--rose" data-act="saveDiary" data-busy>편지 붙이기</button>
+${mine.length ? mine.slice().reverse().map((e) => entryHTML(e, myName)).join('') : ''}`;
+    }
+    return shell(`
+<div class="nb">
+<div class="nb__rings" aria-hidden="true">${Array.from({ length: 9 }, () => '<i></i>').join('')}</div>
+<div class="nb__page">${page}</div>
+<div class="nb__tabs" role="tablist" aria-label="다이어리 탭">${tabs.map((t) => `<button role="tab" aria-selected="${tab === t.id}" class="nb__tab${tab === t.id ? ' is-on' : ''}" style="--c:${t.color}" data-act="diaryTab" data-val="${t.id}">${esc(t.label)}</button>`).join('')}</div>
+</div>`);
+  }
+
+  /* ---------- 8. 내 카드 ---------- */
+  function weekHTML() {
+    const j = judge();
+    const map = Object.fromEntries(j.days.map((d) => [d.k, d]));
+    const t = avg(todayLogs()), b = best();
+    const names = ['일', '월', '화', '수', '목', '금', '토'];
+    const cells = Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(new Date(), i - 6);
+      const k = dayKey(d);
+      const isToday = i === 6;
+      const r = isToday ? (t == null ? 'wait' : t <= b + 10 ? 'ok' : 'fail') : map[k] ? map[k].r : 'none';
+      const a = isToday ? t : map[k] && map[k].a;
+      const label = { ok: '성공', fail: '넘침', rest: '기록 없음', none: '기록 없음', wait: '진행 중' }[r];
+      const mark = r === 'ok' ? A.star(16, '#D9B56A') : r === 'fail' ? '<span class="wk__oink" aria-hidden="true"></span>' : '';
+      return `<li class="wk__d wk--${r}${isToday ? ' is-today' : ''}" aria-label="${d.getMonth() + 1}월 ${d.getDate()}일 ${label}${a != null ? ' ' + a + '%' : ''}"><span class="wk__n">${isToday ? '오늘' : names[d.getDay()]}</span><span class="wk__c">${mark}</span><span class="wk__v">${a != null ? a + '%' : '·'}</span></li>`;
+    }).join('');
+    const note = j.pig ? `지금 꿀꿀 ${j.pig}단계 · ${j.toUnpig}일 더 성공하면 하나가 풀려요` : `지금 자수 없음 · 연속 성공 ${j.streak}일`;
+    return `<ol class="wk">${cells}</ol><p class="wk__note">${note}</p>`;
+  }
+  /* 앱을 열었을 때 지난 날 판정 결과를 한 번 알려줘요 */
+  function settleNotice() {
+    if (!S.profile) return null;
+    const today = dayKey();
+    if (S.lastSeen === today) return null;
+    const prev = S.lastSeen;
+    S.lastSeen = today;
+    save();
+    if (!prev) return null;
+    const y = dayKey(addDays(new Date(), -1));
+    const j = judge();
+    const yd = j.days.find((d) => d.k === y);
+    if (!yd || yd.r === 'rest') return '어제는 기록이 없었어요. 오늘 다시 시작해요';
+    if (yd.r === 'ok') return j.streak > 1 ? `어제도 성공! 연속 ${j.streak}일째 반짝` : '어제는 성공! 별 하나 추가';
+    return ['', '어제 넘쳐서 돼지 코 자수가 놓였어요', '돼지 귀 자수까지 놓였어요', '꼬리 자수까지 놓였어요'][j.pig] || '어제는 조금 넘쳤어요';
+  }
+
+  function viewMe() {
+    const m = me();
+    return shell(`
+<div class="mycard">${card(m, 4, best(), 'full')}</div>
+<p class="center small">연속 성공 3일이면 <b>SR</b>, 7일이면 티아라를 쓴 <b>UR 홀로그램</b> 카드가 돼요.</p>
+<div class="fld"><span>공개 범위</span><div class="row">${Object.entries(VIS).map(([id, v]) => `<button class="chip grow${S.profile.vis === id ? ' is-on' : ''}" data-act="setVis" data-val="${id}">${v.ko}</button>`).join('')}</div></div>
+<div class="fld"><span>카드 배경</span><div class="row themes">${D.THEMES.map((t) => `<button class="themechip theme-${t.id}${S.profile.theme === t.id ? ' is-on' : ''}" data-act="setTheme" data-val="${t.id}"><span>${t.label}</span></button>`).join('')}</div></div>
+<div class="patch rules">${titleBlock('Stitch diary', '최근 7일 자수 기록')}
+${weekHTML()}
+<p class="small">하루가 끝나면 그날 평균 포만감으로 자동 판정해요. 넘친 날엔 자수가 하나씩(코 → 귀 → 꼬리) 놓이고, 3일 성공할 때마다 하나씩 풀려요. 기록이 없는 날은 연속 성공만 끊겨요.</p>
+${CLOUD ? '' : `<div class="demo"><span class="label">Try it · 체험용 시간 여행</span>
+<div class="row"><button class="chip grow" data-act="passDays" data-val="fail">하루 지나기 (넘친 날)</button><button class="chip grow peri" data-act="passDays" data-val="ok">3일 지나기 (성공)</button></div></div>`}</div>
+${CLOUD ? `<p class="center small">로그인 아이디 <b>@${esc(Cloud.username)}</b></p>
+<button class="linkbtn" data-act="logout">로그아웃</button>` : `<button class="linkbtn" data-act="reset">${S.resetArm ? '한 번 더 누르면 모든 기록이 지워져요' : '처음부터 다시 하기 (데이터 초기화)'}</button>`}`);
+  }
+
+  /* ---------- 렌더 ---------- */
+  const VIEWS = { loading: viewLoading, title: viewTitle, auth: viewAuth, onboard: viewOnboard, home: viewHome, log: viewLog, roulette: viewRoulette, diary: viewDiary, me: viewMe };
+  let lastScreen = null;
+  let settled = false;
+  function render() {
+    const needsProfile = ['home', 'log', 'diary', 'me'];
+    if (CLOUD && !Cloud.user && (needsProfile.includes(S.screen) || S.screen === 'onboard')) S.screen = 'auth';
+    else if (needsProfile.includes(S.screen) && !S.profile) S.screen = 'onboard';
+    if (S.screen === 'auth' && (!CLOUD || Cloud.user)) S.screen = 'title';
+    const body = root.querySelector('.screen__body');
+    const keepScroll = lastScreen === S.screen && body ? body.scrollTop : 0;
+    root.innerHTML = VIEWS[S.screen]();
+    root.dataset.screen = S.screen;
+    const nb = root.querySelector('.screen__body') || root.querySelector('.screen');
+    if (nb) nb.scrollTop = keepScroll;
+    if (S.screen === 'loading' && lastScreen !== 'loading') runLoading();
+    if (!settled && TABS.some(([id]) => id === S.screen)) { settled = true; const n = settleNotice(); if (n) toast(n); }
+    lastScreen = S.screen;
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 2400);
+  }
+
+  /* ---------- 서버 모드 도우미 ---------- */
+  const AUTH_MSG = {
+    taken: '이미 쓰는 아이디예요. 다른 아이디로 정해주세요',
+    wrong: '아이디 또는 비밀번호가 맞지 않아요',
+    weak: '비밀번호가 너무 쉬워요. 더 길고 어렵게 정해주세요',
+    rate: '시도가 너무 많아요. 잠시 후 다시 해주세요',
+    confirm: '서버 설정에서 이메일 확인(Confirm email)을 꺼야 가입할 수 있어요',
+    domain: '서버가 로그인 주소 형식을 거절했어요. config.js의 idDomain을 바꿔주세요',
+    net: '서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요',
+    server: '서버에서 문제가 생겼어요. 잠시 후 다시 해주세요'
+  };
+  const SAVE_FAIL = '서버에 저장하지 못했어요. 인터넷 연결을 확인해 주세요';
+  const push = (p) => p.catch(() => toast(SAVE_FAIL));
+  const syncProfile = () => { if (CLOUD) push(Cloud.saveProfile(S.profile, best())); };
+  const syncDay = (k) => { if (CLOUD) push(Cloud.saveDay(k, S.logs[k] || [])); };
+  function setBusy(v) {
+    S.busy = v;
+    root.querySelectorAll('[data-busy]').forEach((b) => { b.disabled = v; });
+  }
+  async function refreshClub(quiet) {
+    try {
+      const [club, pending] = await Promise.all([Cloud.club(), Cloud.pending()]);
+      S.club = club.map(memberFrom);
+      S.pending = pending;
+    } catch (e) { if (!quiet) toast('친구 목록을 불러오지 못했어요'); }
+  }
+  async function hydrate() {
+    const d = await Cloud.loadAll();
+    S.profile = d.profile;
+    S.logs = d.logs;
+    S.diary = d.diary.map(diaryFrom);
+    try { S.lastSeen = localStorage.getItem('poman.seen.' + Cloud.user.id) || null; } catch (e) { S.lastSeen = null; }
+    await refreshClub(true);
+  }
+  /* 가입 직후: 서버 모드 전에 이 기기에 쌓아 둔 기록이 있으면 계정으로 옮겨요 (데모 기록은 제외) */
+  async function migrateLocal() {
+    let local = null;
+    try { local = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null'); } catch (e) { /* 깨진 데이터는 무시 */ }
+    if (!local || !local.profile || local.profile.demo || !local.profile.name || S.profile) return 0;
+    S.profile = { ...blankDraft(), ...local.profile };
+    S.logs = { ...(local.logs || {}) };
+    await Cloud.saveProfile(S.profile, best());
+    const n = await Cloud.importLogs(S.logs);
+    try { localStorage.removeItem(LOCAL_KEY); } catch (e) { /* 무시 */ }
+    return n;
+  }
+  async function boot() {
+    const wanted = S.screen; /* 주소로 바로 들어온 화면(#home 등)을 기억해 두었다가, 로그인이 이어지면 그리로 */
+    try { if (await Cloud.init()) await hydrate(); }
+    catch (e) { toast(AUTH_MSG.net); }
+    if (Cloud.user && S.screen === 'auth') S.screen = wanted === 'auth' ? 'home' : wanted;
+    if (S.screen !== 'loading') render();
+  }
+  const booting = CLOUD ? boot() : Promise.resolve();
+
+  /* ---------- 이벤트 ---------- */
+  const ACT = {
+    toTitle: () => go('title'),
+    menu: async (v) => {
+      await booting;
+      const out = CLOUD && !Cloud.user;
+      if (v === 'start') { if (out) go('auth', { authMode: 'signup' }); else go('onboard', { draft: S.profile ? { ...S.profile } : blankDraft() }); }
+      else if (v === 'continue') { if (out) go('auth', { authMode: 'login' }); else go('home'); }
+      else if (v === 'roulette') go('roulette');
+      else if (out) go('auth', { authMode: 'login' });
+      else if (v === 'diary') go(S.profile ? 'diary' : 'onboard');
+      else if (v === 'album') go(S.profile ? 'me' : 'onboard');
+    },
+    tab: (v) => {
+      go(v);
+      if (CLOUD && v === 'home') refreshClub(true).then(() => { if (S.screen === 'home') render(); });
+    },
+    authMode: (v) => { S.authMode = v === 'login' ? 'login' : 'signup'; render(); },
+    doAuth: async () => {
+      if (S.busy) return;
+      const val = (f) => { const el = root.querySelector(`[data-field="${f}"]`); return el ? el.value : ''; };
+      const up = S.authMode === 'signup';
+      const id = val('uid').trim().toLowerCase();
+      const pw = val('pw');
+      if (!Cloud.ID_RE.test(id)) return toast('아이디는 영문 소문자·숫자·밑줄(_) 4~16자로 정해주세요');
+      if (pw.length < 8) return toast('비밀번호는 8자 이상이에요');
+      if (up) {
+        if (pw !== val('pw2')) return toast('비밀번호 확인이 달라요');
+        const age = root.querySelector('[data-field="age"]');
+        if (!age || !age.checked) return toast('만 14세 이상만 가입할 수 있어요');
+      }
+      setBusy(true);
+      try {
+        if (up) await Cloud.signUp(id, pw); else await Cloud.signIn(id, pw);
+        await hydrate();
+        const moved = up ? await migrateLocal() : 0;
+        settled = false;
+        go(S.profile ? 'home' : 'onboard', { draft: blankDraft() });
+        toast(moved ? `가입 완료! 이 기기 기록 ${moved}일을 계정으로 옮겼어요` : up ? `@${id} 가입 완료! 공주 등록증을 만들어요` : `다시 왔군요, ${S.profile ? S.profile.name : '@' + id}`);
+      } catch (e) {
+        toast(AUTH_MSG[e.code] || AUTH_MSG.server);
+      } finally { setBusy(false); }
+    },
+    logout: async () => {
+      try { await Cloud.signOut(); } catch (e) { /* 이미 끊긴 세션이면 무시 */ }
+      S = { ...defaults(), screen: 'title' };
+      settled = false;
+      render();
+      toast('로그아웃했어요');
+    },
+    addFriend: async () => {
+      const el = root.querySelector('[data-field="friendId"]');
+      const id = (el ? el.value : '').trim().toLowerCase().replace(/^@/, '');
+      if (!Cloud.ID_RE.test(id)) return toast('친구 아이디를 확인해 주세요');
+      try {
+        const r = await Cloud.requestFriend(id);
+        if (r === 'accepted') await refreshClub();
+        render();
+        toast({ sent: `@${id}에게 신청했어요. 수락하면 바인더에 들어와요`, accepted: `@${id}와 공주단이 됐어요!`, already: '이미 신청했거나 친구예요', not_found: '그런 아이디의 공주가 없어요', self: '내 아이디예요', limit: '대기 중인 신청이 너무 많아요' }[r] || '신청하지 못했어요');
+      } catch (e) { toast('신청하지 못했어요. 잠시 후 다시 해주세요'); }
+    },
+    respond: async (v, el) => {
+      const yes = el.dataset.key === 'yes';
+      try {
+        await Cloud.respondFriend(v, yes);
+        await refreshClub();
+        render();
+        toast(yes ? '공주단 친구가 됐어요!' : '신청을 거절했어요');
+      } catch (e) { toast('처리하지 못했어요. 잠시 후 다시 해주세요'); }
+    },
+    copyId: () => {
+      const t = '@' + Cloud.username;
+      if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast(`${t} 복사됨`), () => toast(`내 아이디: ${t}`));
+      else toast(`내 아이디: ${t}`);
+    },
+    draft: (v, el) => { S.draft = { ...S.draft, [el.dataset.key]: v }; render(); },
+    finishOnboard: () => {
+      const d = S.draft;
+      const name = d.name.trim();
+      const cur = parseFloat(d.cur), goal = parseFloat(d.goal);
+      if (!name) return toast('닉네임을 지어주세요');
+      if (!(cur >= 25 && cur <= 250) || !(goal >= 25 && goal <= 250)) return toast('몸무게는 25~250kg 사이 숫자로 적어주세요');
+      S.profile = { ...d, name, cur: String(cur), goal: String(goal), created: S.profile ? S.profile.created : Date.now() };
+      save();
+      syncProfile();
+      go('home');
+      toast(`${name} 카드가 ${VIS[d.vis].ko}로 등록됐어요`);
+    },
+    meal: (v) => { S.meal = v; render(); },
+    pick: (v) => { S.pick = Number(v); render(); },
+    saveLog: () => {
+      const k = dayKey();
+      S.logs = { ...S.logs, [k]: [...(S.logs[k] || []), { meal: S.meal, v: S.pick }] };
+      save();
+      syncDay(k);
+      render();
+      toast(S.pick <= best() + 10 ? `${S.meal} ${S.pick}%, 우아한 공주 식사` : `${S.meal} ${S.pick}%, 다음 끼는 살짝만`);
+    },
+    delLog: (v) => {
+      const k = dayKey();
+      const list = [...(S.logs[k] || [])];
+      list.splice(Number(v), 1);
+      S.logs = { ...S.logs, [k]: list };
+      save();
+      syncDay(k);
+      render();
+    },
+    spin: () => spin(),
+    logFromSpin: () => go(S.profile ? 'log' : 'onboard'),
+    diaryTab: (v) => { S.diaryTab = v; render(); },
+    diaryMode: (v) => { S.diaryMode = v; render(); },
+    saveDiary: async () => {
+      const friend = friends().find((f) => f.id === S.diaryTab);
+      if (!friend || S.busy) return;
+      let entry;
+      if (S.diaryMode === 'acro' && acroOK(friend)) {
+        const heads = headsOf(friend);
+        const lines = heads.map((_, i) => (root.querySelector(`[data-field="acro${i}"]`).value || '').trim());
+        if (lines.some((l) => !l)) return toast('모든 줄을 채워주세요');
+        entry = { to: friend.id, heads, lines, acro: true, date: shortDate() };
+      } else {
+        const text = (root.querySelector('[data-field="memo"]').value || '').trim();
+        if (!text) return toast('한마디를 적어주세요');
+        entry = { to: friend.id, heads: [], lines: [text.slice(0, 80)], acro: false, date: shortDate() };
+      }
+      if (CLOUD) {
+        setBusy(true);
+        try {
+          const row = await Cloud.addDiary({ target: friend.id, acro: entry.acro, heads: entry.heads, lines: entry.lines });
+          S.diary = [...S.diary, diaryFrom(row)];
+        } catch (e) { setBusy(false); return toast('편지를 붙이지 못했어요. 잠시 후 다시 해주세요'); }
+        setBusy(false);
+      } else {
+        S.diary = [...S.diary, entry];
+        save();
+      }
+      render();
+      toast(`${friend.name}에게 편지를 붙였어요`);
+    },
+    setVis: (v) => { if (!VIS[v]) return; S.profile = { ...S.profile, vis: v }; save(); syncProfile(); render(); toast(`내 카드가 ${VIS[v].ko}로 바뀌었어요`); },
+    setTheme: (v) => { if (!D.THEMES.some((t) => t.id === v)) return; S.profile = { ...S.profile, theme: v }; save(); syncProfile(); render(); },
+    /* 체험용 시간 여행: 지난 기록을 n일 앞으로 밀고, 비는 어제~n일 전 자리에 성공/넘침 기록을 채워요 (오늘 기록은 그대로) */
+    passDays: (kind) => {
+      if (CLOUD) return; /* 서버 모드에선 가짜 기록이 저장되지 않게 꺼둬요 */
+      const n = kind === 'ok' ? 3 : 1;
+      const today = dayKey();
+      const before = judge();
+      const logs = {};
+      Object.entries(S.logs).forEach(([k, v]) => { logs[k === today ? k : dayKey(addDays(parseKey(k), -n))] = v; });
+      for (let i = 1; i <= n; i++) logs[dayKey(addDays(new Date(), -i))] = kind === 'ok' ? [{ meal: '점심', v: best() }] : [{ meal: '저녁', v: 100 }];
+      S.logs = logs;
+      S.profile = { ...S.profile, created: S.profile.created - n * 86400000 };
+      save();
+      render();
+      const after = judge();
+      if (kind === 'ok') toast(after.pig < before.pig ? '3일 연속 성공! 자수 하나가 풀렸어요' : `3일 연속 성공! 지금 ${after.streak}일째`);
+      else toast(['', '어제 넘쳐서 돼지 코 자수가 놓였어요', '돼지 귀 자수까지 놓였어요', '꼬리 자수까지 놓였어요'][after.pig] || '이미 꼬리까지 놓였어요');
+    },
+    invite: () => {
+      const code = inviteCode();
+      if (navigator.clipboard) navigator.clipboard.writeText(code).then(() => toast(`초대 코드 ${code} 복사됨`), () => toast(`초대 코드: ${code}`));
+      else toast(`초대 코드: ${code}`);
+    },
+    reset: () => {
+      if (CLOUD) return;
+      if (!S.resetArm) { S.resetArm = true; render(); return; }
+      try { localStorage.removeItem(KEY); } catch (e) { /* 무시 */ }
+      S = { ...defaults(), screen: 'title' };
+      render();
+      toast('모든 기록을 지웠어요');
+    }
+  };
+
+  root.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-act]');
+    if (!el || el.disabled) return;
+    const fn = ACT[el.dataset.act];
+    if (fn) fn(el.dataset.val, el);
+  });
+  root.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.target.dataset.form;
+    if (f === 'auth') ACT.doAuth();
+    else if (f === 'friend') ACT.addFriend();
+  });
+  root.addEventListener('input', (e) => {
+    const f = e.target.dataset.field;
+    if (!f) return;
+    if (S.screen === 'onboard' && ['name', 'cur', 'goal'].includes(f)) {
+      S.draft = { ...S.draft, [f]: e.target.value };
+      const tip = root.querySelector('#bestTip');
+      if (tip) tip.textContent = bestOf(S.draft) + '%';
+      const nm = root.querySelector('.onboard__preview .pcard__name b');
+      if (f === 'name' && nm) nm.innerHTML = esc(e.target.value.trim() || '이름을 지어줘요') + ' <small>(나)</small>';
+    }
+    if (f === 'memo') { const c = root.querySelector('#memoCount'); if (c) c.textContent = e.target.value.length + '/80'; }
+  });
+
+  render();
+})();

@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>포만공주 User Journey</title>
+<meta name="claude:search" content="친구와 함께하는 포만감 다이어트 웹앱 포만공주의 사용자 흐름 정리 페이지. 로딩부터 내 카드까지 8개 화면을 실제 스크린샷과 함께 보여주고, 각 단계의 기능이 구현됐는지, 데모인지, 미구현인지 표시한다. 리넨과 더스티 로즈 톤의 서비스 흐름도이자 구현 현황표.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#F2EBE3,#251C20);--card:light-dark(#FBF8F4,#33282D);--ink:light-dark(#4A2E2E,#F3E6E8);--soft:light-dark(#7A5858,#CDB6BD);--rose:light-dark(#A2475F,#F0A5BA);--line:light-dark(#E0CACA,#55434A);--ok:light-dark(#3F7A55,#8FD0A6);--okb:light-dark(#DDEDE1,#28412F);--demo:light-dark(#8A6312,#E9CF86);--demob:light-dark(#F7EBCB,#463A1E);--no:light-dark(#8A6464,#CDB6BD);--nob:light-dark(#EDE4E1,#3A3034)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'Gowun Dodum',sans-serif;overflow-x:clip;background-image:repeating-linear-gradient(0deg,rgba(110,80,70,.05) 0 1px,transparent 1px 3px),repeating-linear-gradient(90deg,rgba(110,80,70,.04) 0 1px,transparent 1px 3px)}
+html{scroll-padding-top:72px}
+h1,h2,h3{font-family:'Gowun Batang',serif;margin:0;line-height:1.2}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+.script{font-family:'Great Vibes',cursive;color:var(--rose);font-weight:400}
+.scroll{overflow-x:auto}
+nav.scroll{display:flex;gap:8px;padding:12px 20px;white-space:nowrap;max-width:1240px;margin:0 auto}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;font-size:14px;padding:8px 14px;border:1.5px solid var(--line);border-radius:999px;background:var(--card)}
+nav.scroll a:hover{border-color:var(--rose)}
+@media(min-width:900px){.navbar{position:sticky;top:0;z-index:5;background:var(--bg)}}
+header.hero{padding:40px 0 24px}
+.hero h1{font-size:clamp(32px,5vw,52px);line-height:1.05}
+.hero .script{font-size:clamp(36px,6vw,60px);display:block;line-height:1}
+.lead{font-size:18px;max-width:760px;margin:14px 0 0}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 0}
+.tag{display:inline-flex;align-items:center;gap:6px;font-family:'Gowun Batang',serif;font-weight:700;font-size:13px;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.t-ok{background:var(--okb);color:var(--ok)}.t-demo{background:var(--demob);color:var(--demo)}.t-no{background:var(--nob);color:var(--no)}
+.strip{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:24px 0 8px}
+.strip figure{flex:none;margin:0;scroll-snap-align:start;width:180px}
+.strip img{width:180px;height:390px;object-fit:cover;object-position:top;border-radius:22px;box-shadow:0 0 0 5px var(--card),0 0 0 6px var(--line),0 18px 30px -18px rgba(74,46,46,.5);display:block}
+.strip figcaption{font-family:'Gowun Batang',serif;font-weight:700;font-size:14px;text-align:center;margin-top:10px}
+section{padding:40px 0;border-top:1.5px dashed var(--line)}
+section>.wrap>h2{font-size:clamp(26px,3.4vw,36px)}
+.sub{color:var(--soft);margin:6px 0 0}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:22px 0 0}
+.flow a{display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:10px 14px;min-height:44px}
+.flow a b{font-family:'Gowun Batang',serif}
+.flow .arr{color:var(--rose);font-size:20px}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.branch{margin:18px 0 0;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
+.branch div{background:var(--card);border-radius:14px;padding:14px 16px;border:1.5px solid var(--line)}
+.branch b{font-family:'Gowun Batang',serif}
+.bars{margin:22px 0 0;display:flex;flex-direction:column;gap:10px}
+.bar{display:grid;grid-template-columns:120px minmax(0,1fr) 92px;gap:12px;align-items:center}
+.bar b{font-family:'Gowun Batang',serif;font-size:15px}
+.bar .track{display:flex;height:22px;border-radius:999px;overflow:hidden;background:var(--nob)}
+.bar .track i{display:block;height:100%}
+.bar small{font-size:13px;color:var(--soft);text-align:right}
+.step{display:grid;grid-template-columns:240px minmax(0,1fr);gap:32px;align-items:start;padding:28px 0}
+.step+.step{border-top:1px solid var(--line)}
+.step img{width:240px;border-radius:26px;box-shadow:0 0 0 6px var(--card),0 0 0 7px var(--line),0 22px 36px -20px rgba(74,46,46,.55);display:block}
+.step .num{font-family:'Great Vibes',cursive;color:var(--rose);font-size:44px;line-height:1}
+.step h3{font-size:26px;margin:2px 0 6px}
+.step .why{color:var(--soft);margin:0 0 14px}
+.step ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.step li{display:flex;gap:10px;align-items:flex-start;background:var(--card);border-radius:12px;padding:10px 14px}
+.step li .tag{flex:none;margin-top:2px}
+.step .ref{margin:14px 0 0;font-size:14px;color:var(--soft)}
+.step .go{margin:10px 0 0;font-size:14px}
+.step .go code{background:var(--card);padding:2px 8px;border-radius:6px;overflow-wrap:anywhere}
+@media(max-width:720px){.step{grid-template-columns:minmax(0,1fr)}.step img{width:min(260px,100%);margin:0 auto}.bar{grid-template-columns:84px minmax(0,1fr)}.bar small{grid-column:2;text-align:left;margin-top:-6px}}
+.gaps{margin:22px 0 0;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
+.gaps div{background:var(--card);border-radius:16px;padding:18px 20px;outline:1.5px dashed light-dark(#DDA9B6,#7A5560);outline-offset:-7px}
+.gaps b{font-family:'Gowun Batang',serif;font-size:17px;display:block;margin-bottom:4px}
+.gaps .pri{font-family:'Great Vibes',cursive;color:var(--rose);font-size:30px;line-height:1}
+.gaps p{margin:0;font-size:15px}
+.warn{margin:22px 0 0;background:var(--demob);border-radius:14px;padding:14px 18px;font-size:15px}
+.warn b{font-family:'Gowun Batang',serif}
+footer{padding:30px 0 50px;color:var(--soft);font-size:14px;border-top:1.5px dashed var(--line)}
+a{color:var(--rose)}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="hero wrap">
+<span class="script">User journey</span>
+<h1>포만공주, 지금 어디까지 동작하나</h1>
+<p class="lead">8개 화면이 처음 방문부터 하루 루틴까지 끊김 없이 이어지고, 내 기록·하루 판정·카드 등급·룰렛·다이어리 쓰기는 실제로 동작해요. <b>친구, 서버 저장</b>은 아직 데모 데이터로 흉내만 내는 단계예요.</p>
+<div class="legend" id="legend"></div>
+<div class="strip" id="strip" aria-label="화면 미리보기"></div>
+</header>
+
+<div class="navbar"><nav class="scroll" aria-label="섹션"><a href="#flow">전체 흐름</a><a href="#status">화면별 구현률</a><a href="#steps">단계별 상세</a><a href="#visibility">공개 범위</a><a href="#next">빈 곳과 다음 할 일</a></nav></div>
+
+<section id="flow"><div class="wrap">
+<h2>전체 흐름</h2>
+<p class="sub">처음 한 번 거치는 길과, 등록 후 매일 도는 루틴이 있어요. 등록 후에는 하단 탭 5개로 자유롭게 오가고, 로고를 누르면 타이틀로 돌아가요.</p>
+<div class="flow" id="flowFirst" aria-label="첫 방문 흐름"></div>
+<div class="branch" id="branch"></div>
+<h3 style="margin:28px 0 0;font-size:20px">하루 루틴</h3>
+<div class="flow" id="flowDaily" aria-label="하루 루틴"></div>
+</div></section>
+
+<section id="status"><div class="wrap">
+<h2>화면별 구현률</h2>
+<p class="sub">각 화면에서 사용자가 하는 행동을 세어, 실제로 동작하는 것·흉내만 내는 것·없는 것의 비율로 나타냈어요.</p>
+<div class="bars" id="bars"></div>
+</div></section>
+
+<section id="steps"><div class="wrap">
+<h2>단계별 상세</h2>
+<p class="sub">스크린샷은 데모 데이터로 찍었어요. 각 단계 아래 미리보기 주소를 <code>dev/index.html</code> 뒤에 붙이면 같은 화면이 열려요.</p>
+<div id="stepList"></div>
+</div></section>
+
+<section id="visibility"><div class="wrap">
+<h2>공개 범위가 실제로 하는 일</h2>
+<p class="sub">처음 등록할 때 고르고, 내 카드 화면에서 언제든 바꿔요. 몸무게는 어떤 설정이든 화면 어디에도 나오지 않아요.</p>
+<div class="gaps" id="vis"></div>
+</div></section>
+
+<section id="next"><div class="wrap">
+<h2>빈 곳과 다음 할 일</h2>
+<p class="sub">우선순위 순서예요. 이전 1순위였던 하루 판정 자동화는 v0.3에서 완료했어요.</p>
+<div class="gaps" id="gaps"></div>
+<div class="warn" id="known"></div>
+</div></section>
+
+<footer class="wrap">포만공주 프로토타입 v0.3 · 코드 위치 <code>영감/dev</code> · 같은 내용의 텍스트 버전은 <code>dev/USER_JOURNEY.md</code></footer>
+
+<script>
+{
+const S={ok:['t-ok','구현','var(--ok)'],demo:['t-demo','데모','var(--demo)'],no:['t-no','미구현','var(--no)']};
+const tag=k=>`<span class="tag ${S[k][0]}">${S[k][1]}</span>`;
+const steps=[
+{id:'loading',n:'①',name:'로딩',img:'loading',why:'첫인상. 브랜드 무드에 빠지는 3초.',ref:'ref07 젤리 로고·사선 스트라이프 → 젤리 필기체, 진주가 한 알씩 물드는 로딩 바',go:'(주소 그대로)',items:[['ok','진주 로딩 바가 차오르고 START 버튼이 나타남']]},
+{id:'title',n:'②',name:'타이틀 메뉴',img:'title',why:'어디로 갈지 고르는 갈림길.',ref:'ref11 별밤·리본 달 / ref06 알약 메뉴 / ref05 진주 줄',go:'?demo=1#title',items:[['ok','처음부터 · 이어하기 · 오늘 뭐 먹지 · 다이어리 · 카드 앨범'],['ok','등록 전에는 이어하기가 잠기고, 다이어리·앨범은 등록증으로 안내'],['ok','등록 후 처음부터를 누르면 기존 정보가 채워진 채 수정 (기록은 유지)']]},
+{id:'onboard',n:'③',name:'공주 등록증',img:'onboard',why:'나만의 카드를 만드는 순간. 꾸미기로 소장 욕구 시작.',ref:'카드 미리보기가 고를 때마다 바뀜',go:'#onboard',items:[['ok','닉네임(필수, 12자), 공주/왕자, 머리색 5종, 카드 배경 5종'],['ok','몸무게를 입력하면 베스트 포만감이 바로 계산됨'],['ok','공개 범위 3단계 선택 후 저장'],['ok','입력 검사: 이름 필수, 몸무게 25~250kg'],['no','로그인·계정 (지금은 이 브라우저에만 저장)']]},
+{id:'home',n:'④',name:'공주단 홈',img:'home',why:'친구 카드를 모아 보는 바인더. 경쟁과 소속감.',ref:'카드: ref14 타로 프레임 · ref15 홀로그램·스티커 · ref16 이름표 · ref13 테마 배경',go:'?demo=1#home',items:[['ok','오늘의 베스트 포만감과 오늘 평균 게이지'],['ok','내 카드 (오늘 기록과 자수에 따라 The Star / Balance / Comeback / Piglet / Dreamer)'],['demo','친구 4명의 카드와 기록은 고정 데이터'],['ok','Set n/5 진행도와 전원 성공 시 반짝 세트 (데모 데이터로 5/5 완성 확인)'],['demo','이번 주 순위 (친구 성공률은 고정값, 내 것만 계산)'],['ok','초대 코드 복사'],['no','코드로 실제 친구 맺기']]},
+{id:'log',n:'⑤',name:'포만감 기록',img:'log',why:'칼로리 대신 배부름만 고르는 3초 기록.',ref:'',go:'?demo=1#log',items:[['ok','끼니 4종 + 포만감 20·30·55·80·100 선택'],['ok','저장하면 한마디 피드백, 오늘 목록에 추가, 삭제 가능'],['ok','날짜별 저장, 성공률과 카드 상태에 즉시 반영'],['no','지난 날짜 기록 보기 (캘린더·히스토리)']]},
+{id:'roulette',n:'⑥',name:'오늘 뭐 먹지? 룰렛',img:'roulette',why:'메뉴 고민을 놀이로. 먹을 양까지 정해줌.',ref:'ref12 음식 룰렛 → 자수 점선 돌림판 + 베스트 포만감별 먹는 양',go:'?demo=1&spin=0#roulette',items:[['ok','돌림판을 돌리면 메뉴와 내 베스트 포만감에 맞는 양을 알려줌'],['ok','등록 전에도 사용 가능 (80% 기준)'],['demo','먹고 나서 기록하기는 기록 화면으로 이동만 함 (메뉴 자동 입력 없음)']]},
+{id:'diary',n:'⑦',name:'공주단 다이어리',img:'diary',why:'싸이월드 감성의 응원 n행시. 관계를 쌓는 곳.',ref:'ref13 스프링 노트·인덱스 탭·행시 → 친구 이름으로 n행시',go:'?demo=1&tab=bora#diary',items:[['ok','친구 탭에서 이름으로 n행시 또는 한마디(80자) 쓰기'],['ok','쓴 편지가 노트에 붙어 남음 (내 화면에만)'],['demo','나 탭의 친구 응원은 예시 2개 고정'],['no','친구에게 실제로 전달·알림']]},
+{id:'me',n:'⑧',name:'내 카드',img:'me',why:'모으고 키우는 내 프린세스 카드.',ref:'7일 연속 성공 시 티아라 + 홀로그램 UR',go:'?demo=1&streak=8#me',items:[['ok','큰 카드: 오늘 상태, 오늘의 주문, 연속 성공, 성공률'],['ok','공개 범위·카드 배경 변경'],['ok','하루가 끝나면 그날 평균으로 자동 판정: 넘친 날 돼지 코 → 귀 → 꼬리, 3일 성공마다 하나씩 풀림'],['ok','연속 성공일로 R → SR(3일) → UR(7일) 등급이 자동으로 바뀜'],['ok','최근 7일 자수 기록과, 앱을 열 때 어제 판정 결과 알림'],['demo','체험용 시간 여행 버튼 (하루 지나기·3일 지나기)'],['ok','데이터 초기화 (두 번 눌러 확인)']]}
+];
+const cnt=(s,k)=>s.items.filter(i=>i[0]===k).length;
+const all=steps.flatMap(s=>s.items);
+document.getElementById('legend').innerHTML=['ok','demo','no'].map(k=>`${tag(k)}<span style="margin-right:10px">${all.filter(i=>i[0]===k).length}개 행동</span>`).join('');
+document.getElementById('strip').innerHTML=steps.map(s=>`<figure><a href="#s-${s.id}"><img src="shots/${s.img}.jpg" alt="${s.name} 화면" loading="lazy"></a><figcaption>${s.n} ${s.name}</figcaption></figure>`).join('');
+const col=s=>cnt(s,'no')?S.no[2]:cnt(s,'demo')?S.demo[2]:S.ok[2];
+const chip=s=>`<a href="#s-${s.id}"><span class="dot" style="background:${col(s)}"></span><b>${s.n} ${s.name}</b></a>`;
+const by=id=>steps.find(s=>s.id===id);
+document.getElementById('flowFirst').innerHTML=['loading','title','onboard','home'].map(id=>chip(by(id))).join('<span class="arr" aria-hidden="true">→</span>');
+document.getElementById('branch').innerHTML=[
+['이어하기','등록 후에만 열려요. 바로 ④ 홈으로.'],
+['오늘 뭐 먹지?','등록 없이도 ⑥ 룰렛을 쓸 수 있어요.'],
+['다이어리 · 카드 앨범','등록 전이면 ③ 등록증으로 먼저 보내요.']].map(([a,b])=>`<div><b>타이틀 → ${a}</b><br>${b}</div>`).join('');
+document.getElementById('flowDaily').innerHTML=['home','roulette','log','home','diary','me'].map(id=>chip(by(id))).join('<span class="arr" aria-hidden="true">→</span>');
+document.getElementById('bars').innerHTML=steps.map(s=>{const t=s.items.length,w=k=>(cnt(s,k)/t*100).toFixed(1)+'%';return `<div class="bar"><b>${s.n} ${s.name}</b><div class="track" role="img" aria-label="구현 ${cnt(s,'ok')}, 데모 ${cnt(s,'demo')}, 미구현 ${cnt(s,'no')}"><i style="width:${w('ok')};background:var(--ok)"></i><i style="width:${w('demo')};background:var(--demo)"></i><i style="width:${w('no')};background:light-dark(#C9B8B8,#6A5A60)"></i></div><small>${cnt(s,'ok')} · ${cnt(s,'demo')} · ${cnt(s,'no')}</small></div>`}).join('')+`<p class="sub" style="font-size:13px">초록 구현 · 금색 데모 · 회색 미구현 (숫자는 같은 순서의 행동 수)</p>`;
+document.getElementById('stepList').innerHTML=steps.map(s=>`<article class="step" id="s-${s.id}"><img src="shots/${s.img}.jpg" alt="${s.name} 화면 스크린샷" loading="lazy"><div><div class="num">${s.n}</div><h3>${s.name}</h3><p class="why">${s.why}</p><ul>${s.items.map(([k,t])=>`<li>${tag(k)}<span>${t}</span></li>`).join('')}</ul>${s.ref?`<p class="ref">레퍼런스 해석: ${s.ref}</p>`:''}<p class="go">미리보기 <code>${s.go}</code></p></div></article>`).join('');
+document.getElementById('vis').innerHTML=[
+['나만보기','지금: 친구 카드에 적용하면 이름은 익명 공주, 아바타는 흐리게, 오늘 상태와 성공률은 THE SECRET으로 가려져요 (데모 친구 준호).','서비스가 되면: 내 카드도 친구 화면에서 똑같이 보여요.'],
+['친구공개 · 전체공개','지금: 저장되고 카드 라벨에 표시만 돼요. 다른 사용자가 없어서 실제 차이는 없어요.','서비스가 되면: 서버가 보는 사람의 권한을 검사해 노출 범위를 나눠요.'],
+['몸무게','지금: 어떤 설정이든 화면 어디에도 나오지 않아요.','서비스가 되면: 그대로 나만 봐요.']].map(([a,b,c])=>`<div><b>${a}</b><p>${b}</p><p style="margin-top:6px;color:var(--soft)">${c}</p></div>`).join('');
+document.getElementById('gaps').innerHTML=[
+['계정과 서버 저장','로그인하고, 기록을 서버에 저장해 여러 기기에서 같은 카드를 봐요.'],
+['진짜 친구','초대 코드로 친구를 맺고, 친구 기록과 다이어리 응원이 실제로 오가요.'],
+['공개 범위 권한','서버에서 보는 사람에 따라 카드와 기록의 노출 범위를 나눠요.'],
+['히스토리','지난 기록 캘린더와 몸무게 변화를 보여줘요. 지금 몸무게는 등록할 때 한 번만 입력해요.']].map(([a,b],i)=>`<div><span class="pri">${i+1}</span><b>${a}</b><p>${b}</p></div>`).join('');
+document.getElementById('known').innerHTML='<b>v0.3에서 해결한 것</b><br>· 꼬리까지 붙은 카드에 THE STAR가 함께 뜨던 어긋남 → 자수가 있는 성공한 날은 THE COMEBACK(회복 중인 공주)으로 표시<br>· 반짝 세트를 완성할 수 없던 데모 데이터 → 5/5 완성 가능<br>· 나만보기 친구 카드에 오늘 상태와 성공률이 보이던 문제 → THE SECRET(비밀의 공주)으로 가림';
+}
+</script>
+</body>
+</html>
