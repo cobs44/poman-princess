@@ -1,6 +1,6 @@
 # 포만공주 — Poman Princess Club
 
-친구와 함께하는 포만감 다이어트 웹앱 (프로토타입 v0.5)
+친구와 함께하는 포만감 다이어트 웹앱 (프로토타입 v0.6)
 
 ## 실행 방법
 - 설치나 빌드가 필요 없어요. `index.html`을 브라우저로 열면 바로 돼요.
@@ -34,6 +34,8 @@ dev/
 ├─ js/cloud.js     서버 저장·로그인 연결
 ├─ supabase/schema.sql  DB 테이블·권한 규칙 (SQL Editor에서 한 번 실행)
 ├─ DEPLOY.md       GitHub Pages 배포 안내
+├─ privacy.html    개인정보처리방침
+├─ terms.html      이용약관
 ├─ USER_JOURNEY.md 사용자 흐름과 구현 현황
 ├─ docs/journey/   User Journey 페이지 (스크린샷 포함)
 ├─ .nojekyll       GitHub Pages가 파일을 그대로 쓰게 하는 설정

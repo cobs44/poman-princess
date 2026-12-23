@@ -104,7 +104,7 @@
     async loadAll() {
       const uid = user.id;
       const [p, l, d] = await Promise.all([
-        sb.from('profiles').select('username,name,gender,hair,theme,vis,cur_kg,goal_kg,created_at').eq('id', uid).single(),
+        sb.from('profiles').select('username,name,gender,hair,theme,vis,cur_kg,goal_kg,created_at,hidden').eq('id', uid).single(),
         sb.from('logs').select('day,entries').eq('user_id', uid),
         sb.from('diary').select('id,author,target,acro,heads,lines,created_at').order('created_at', { ascending: true }).limit(300)
       ]);
@@ -114,7 +114,7 @@
       const profile = prof && prof.name ? {
         name: prof.name, gender: prof.gender, hair: prof.hair, theme: prof.theme, vis: prof.vis,
         cur: prof.cur_kg != null ? String(prof.cur_kg) : '', goal: prof.goal_kg != null ? String(prof.goal_kg) : '',
-        created: Date.parse(prof.created_at) || Date.now()
+        created: Date.parse(prof.created_at) || Date.now(), hidden: !!prof.hidden
       } : null;
       return { profile, logs, diary: check(d) || [] };
     },
@@ -156,6 +156,7 @@
       const rows = check(await sb.rpc('visit_room', { t: id })) || [];
       return rows[0] || null; // 볼 수 없는 방이면 null
     },
+    async report(id, reason) { await ready(); check(await sb.rpc('report_card', { t: id, reason })); },
     async toggleHeart(id) { await ready(); return (check(await sb.rpc('toggle_heart', { t: id })) || [])[0] || null; },
 
     /* 회원 탈퇴: 서버에서 계정과 모든 기록을 지우고 로그아웃 */

@@ -362,3 +362,81 @@ revoke execute on function public.public_gallery(text), public.visit_room(uuid),
   public.unfriend(uuid), public.delete_my_account() from public, anon;
 grant execute on function public.public_gallery(text), public.visit_room(uuid), public.toggle_heart(uuid),
   public.unfriend(uuid), public.delete_my_account() to authenticated;
+
+-- ============ 6. 신고 · 숨김 (v0.6) ============
+-- 서로 다른 공주 3명이 신고하면 갤러리에서 자동으로 숨겨요. 신고한 사람의 갤러리에선 바로 안 보여요.
+-- 닉네임을 바꾸면 신고가 초기화돼요 (대부분의 문제가 닉네임이라서). 친구 사이 화면은 그대로예요.
+alter table public.profiles add column if not exists hidden boolean not null default false;
+
+create table if not exists public.reports (
+  reporter    uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  target      uuid not null references public.profiles (id) on delete cascade,
+  reason      text not null check (reason in ('name', 'harass', 'spam', 'etc')),
+  created_at  timestamptz not null default now(),
+  primary key (reporter, target),
+  check (reporter <> target)
+);
+create index if not exists reports_target_idx on public.reports (target);
+-- active: 자동 숨김 집계에 들어가는 신고. 닉네임이 바뀌면 false가 되지만, 신고한 사람의 '내 갤러리에서 숨기기'는 그대로 유지돼요
+alter table public.reports add column if not exists active boolean not null default true;
+alter table public.reports enable row level security;
+revoke all on public.reports from anon, authenticated;
+
+create or replace function public.report_card(t uuid, reason text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare me uuid := auth.uid();
+begin
+  if me is null or t = me then raise exception 'not allowed'; end if;
+  if not public.can_see_room(t) then raise exception 'not allowed'; end if;
+  insert into public.reports (reporter, target, reason) values (me, t, reason) on conflict do nothing;
+  if (select count(*) from public.reports r where r.target = t and r.active) >= 3 then
+    update public.profiles set hidden = true where id = t;
+  end if;
+end $$;
+
+-- 닉네임이 바뀌면 신고·숨김 초기화
+create or replace function public.reset_reports_on_rename() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.name is distinct from old.name then
+    update public.reports set active = false where target = new.id;
+    new.hidden := false;
+  end if;
+  return new;
+end $$;
+drop trigger if exists on_profile_rename on public.profiles;
+create trigger on_profile_rename before update of name on public.profiles
+  for each row execute function public.reset_reports_on_rename();
+
+-- 갤러리·방 열람에 숨김과 '내가 신고한 카드' 반영
+create or replace function public.can_see_room(t uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select (select auth.uid()) is not null and exists (
+    select 1 from public.profiles p
+    where p.id = t and p.name is not null
+      and (p.id = (select auth.uid())
+        or (p.vis = 'friends' and public.is_my_friend(p.id))
+        or (p.vis = 'public' and (public.is_my_friend(p.id) or (
+              not p.hidden
+              and not exists (select 1 from public.reports r where r.reporter = (select auth.uid()) and r.target = p.id)))))
+  )
+$$;
+
+create or replace function public.public_gallery(sort text default 'new')
+returns table (id uuid, username text, name text, gender text, hair text, theme text, vis text, best int, days jsonb, hearts int)
+language sql stable security definer set search_path = '' as $$
+  select p.id, p.username, p.name, p.gender, p.hair, p.theme, p.vis, p.best, public.day_avgs(p.id),
+         (select count(*)::int from public.hearts h where h.target = p.id)
+  from public.profiles p
+  where p.vis = 'public' and p.name is not null and (select auth.uid()) is not null
+    and (not p.hidden or p.id = (select auth.uid()))
+    and not exists (select 1 from public.reports r where r.reporter = (select auth.uid()) and r.target = p.id)
+  order by case when sort = 'hot' then (select count(*) from public.hearts h where h.target = p.id) end desc nulls last,
+           p.created_at desc
+  limit 60
+$$;
+
+revoke execute on function public.reset_reports_on_rename() from public, anon, authenticated;
+revoke execute on function public.report_card(uuid, text) from public, anon;
+grant execute on function public.report_card(uuid, text) to authenticated;
+-- hidden은 본인이 직접 못 바꿔요 (update 권한 목록에 없음)

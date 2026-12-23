@@ -1,0 +1,21 @@
+/* 포만공주 — 약관·방침 문서 페이지 */
+:root { --ivory: #FBF8F4; --cocoa: #5B3A3A; --rose: #E7AABA; --rose-deep: #B4637A; --line: #E6D3D3; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; color: var(--cocoa); line-height: 1.75; font-family: 'Gowun Dodum', system-ui, sans-serif; font-size: 15px;
+  background: #F2EBE3 repeating-linear-gradient(0deg, rgba(91, 58, 58, .025) 0 1px, transparent 1px 3px),
+              repeating-linear-gradient(90deg, rgba(91, 58, 58, .025) 0 1px, transparent 1px 3px);
+}
+.doc { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+.doc__paper { background: var(--ivory); border-radius: 18px; padding: 28px 24px; outline: 1.5px dashed var(--rose); outline-offset: -8px; box-shadow: 0 12px 24px -16px rgba(91, 58, 58, .45); }
+.script { font-family: 'Great Vibes', cursive; font-size: 40px; color: var(--rose-deep); line-height: 1.1; display: block; text-align: center; }
+h1 { font-family: 'Gowun Batang', serif; font-size: 22px; text-align: center; margin: 4px 0 6px; }
+.meta { text-align: center; font-size: 13px; color: #7A5858; margin: 0 0 20px; }
+h2 { font-family: 'Gowun Batang', serif; font-size: 17px; margin: 28px 0 8px; padding-bottom: 4px; border-bottom: 1px dashed var(--line); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0; }
+th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+th { background: #F6E7EC; font-family: 'Gowun Batang', serif; }
+.note { background: #FBF3DC; border-radius: 12px; padding: 12px 14px; font-size: 14px; }
+.todo { background: #FDE2E2; border: 1px dashed var(--rose-deep); border-radius: 8px; padding: 2px 6px; }
+a { color: var(--rose-deep); }
+.back { display: inline-block; margin-bottom: 14px; font-size: 14px; }

@@ -36,7 +36,7 @@
   /* ---------- 상태 ---------- */
   const blankDraft = () => ({ name: '', gender: 'f', hair: D.HAIRS[0], theme: 'gingham', cur: '', goal: '', vis: 'friends' });
   function defaults() {
-    return { profile: null, logs: {}, diary: [], lastSeen: null, club: [], pending: [], authMode: 'signup', busy: false, gallery: [], gallerySort: 'new', galleryLoading: false, room: null, roomArm: false, delArm: false, myStats: null, demoHearts: {}, screen: 'loading', meal: '점심', pick: 55, diaryTab: 'me', diaryMode: 'acro', spinDeg: 0, spinResult: null, resetArm: false, draft: blankDraft() };
+    return { profile: null, logs: {}, diary: [], lastSeen: null, club: [], pending: [], authMode: 'signup', busy: false, gallery: [], gallerySort: 'new', galleryLoading: false, room: null, roomArm: false, delArm: false, myStats: null, demoHearts: {}, reportArm: false, demoReported: {}, screen: 'loading', meal: '점심', pick: 55, diaryTab: 'me', diaryMode: 'acro', spinDeg: 0, spinResult: null, resetArm: false, draft: blankDraft() };
   }
   function load() {
     try {
@@ -79,7 +79,7 @@
     const { profile, logs, diary, lastSeen } = S;
     try { localStorage.setItem(KEY, JSON.stringify({ profile, logs, diary, lastSeen })); } catch (e) { /* 저장 공간 없음: 무시 */ }
   }
-  function go(screen, extra = {}) { S = { ...S, roomArm: false, delArm: false, ...extra, screen, resetArm: false }; render(); }
+  function go(screen, extra = {}) { S = { ...S, roomArm: false, delArm: false, reportArm: false, ...extra, screen, resetArm: false }; render(); }
 
   /* ---------- 계산 ---------- */
   function bestOf(p) {
@@ -274,7 +274,7 @@ ${stars}
 <div class="orbit" aria-hidden="true"><div class="orbit__ring"></div><div class="orbit__spin">${orbit}</div><span class="orbit__center">${A.bow(44, '#F3DE9E')}</span></div>
 <nav class="menu" aria-label="타이틀 메뉴">${items.map(([act, ko, en, dis]) => `<button class="menu__btn" data-act="menu" data-val="${act}"${dis ? ' disabled' : ''}><b>${ko}</b><span class="label">${en}</span></button>`).join('')}</nav>
 </div>
-<p class="label title__copy">© 2026 Poman Princess Club · press a ribbon to start</p>
+<p class="label title__copy">© 2026 Poman Princess Club · <a href="terms.html" target="_blank" rel="noopener">이용약관</a> · <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
 </section>`;
   }
 
@@ -293,12 +293,13 @@ ${titleBlock('Welcome, princess', '공주 등록증 만들기', 'h1')}
 <div class="fld"><span>머리색</span><div class="row swatches">${D.HAIRS.map((h) => `<button class="swatch${d.hair === h ? ' is-on' : ''}" style="background:${h}" data-act="draft" data-key="hair" data-val="${h}" aria-label="머리색 ${h}"></button>`).join('')}</div></div>
 <div class="fld"><span>카드 배경</span><div class="row themes">${D.THEMES.map((t) => `<button class="themechip theme-${t.id}${d.theme === t.id ? ' is-on' : ''}" data-act="draft" data-key="theme" data-val="${t.id}"><span>${t.label}</span></button>`).join('')}</div></div>
 <div class="row">
-<label class="fld grow"><span>지금 몸무게</span><input class="field" data-field="cur" inputmode="decimal" value="${esc(d.cur)}" placeholder="kg"></label>
-<label class="fld grow"><span>목표 몸무게</span><input class="field" data-field="goal" inputmode="decimal" value="${esc(d.goal)}" placeholder="kg"></label>
+<label class="fld grow"><span>지금 몸무게 <small class="opt-tag">선택</small></span><input class="field" data-field="cur" inputmode="decimal" value="${esc(d.cur)}" placeholder="kg"></label>
+<label class="fld grow"><span>목표 몸무게 <small class="opt-tag">선택</small></span><input class="field" data-field="goal" inputmode="decimal" value="${esc(d.goal)}" placeholder="kg"></label>
 </div>
+<label class="check check--s"><input type="checkbox" data-field="wconsent"${d.wconsent ? ' checked' : ''}><span>몸무게(건강 관련 정보)를 베스트 포만감 계산에만 쓰는 데 동의해요 <small>(몸무게를 적을 때만 필요)</small></span></label>
 <div class="gingham-frame"><div class="besttip"><div><span class="script">Your best fullness</span><small>끼니마다 여기서 멈추면 베스트</small></div><b id="bestTip">${bestOf(d)}%</b></div></div>
 <div class="fld"><span>내 카드 공개 범위</span>${Object.entries(VIS).map(([id, v]) => `<button class="opt${d.vis === id ? ' is-on' : ''}" data-act="draft" data-key="vis" data-val="${id}"><span class="label">${v.en}</span><span><b>${v.ko}</b><small>${v.desc}</small></span></button>`).join('')}</div>
-<p class="note">몸무게는 공개 범위와 상관없이 나만 봐요.</p>
+<p class="note">몸무게는 적지 않아도 돼요 (그땐 베스트 80%). 적으면 공개 범위와 상관없이 나만 봐요.<br>포만공주는 굶는 다이어트가 아니에요. 성장기엔 끼니를 거르지 말고, 먹는 게 힘들 땐 청소년상담 1388에 이야기해요.</p>
 <button class="btn btn--rose btn--lg" data-act="finishOnboard">공주단 입장하기</button>
 </section>`;
   }
@@ -349,6 +350,7 @@ ${titleBlock(up ? 'Join the club' : 'Welcome back', up ? '공주단 가입하기
 <label class="fld"><span>비밀번호</span><input class="field" type="password" data-field="pw" maxlength="72" autocomplete="${up ? 'new-password' : 'current-password'}" placeholder="8자 이상"></label>
 ${up ? `<label class="fld"><span>비밀번호 확인</span><input class="field" type="password" data-field="pw2" maxlength="72" autocomplete="new-password"></label>
 <label class="check"><input type="checkbox" data-field="age"><span>만 14세 이상이에요</span></label>
+<label class="check"><input type="checkbox" data-field="terms"><span><a href="terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>에 동의해요</span></label>
 <p class="note">아이디와 비밀번호만 받아요. 이메일을 받지 않아서 <b>비밀번호를 잊으면 스스로 찾을 수 없어요.</b> 꼭 기억해 주세요.</p>` : ''}
 <button class="btn btn--rose btn--lg" type="submit" data-busy>${up ? '가입하고 공주 등록증 만들기' : '로그인'}</button>
 </form>
@@ -448,7 +450,7 @@ ${logs.length ? logs.map((l, i) => `<div class="todaylist__row"><span>${esc(l.me
   }
   function galleryList() {
     if (CLOUD) return S.gallery;
-    const list = D.GALLERY.map((g) => ({ ...g, hearts: g.hearts + (S.demoHearts[g.id] ? 1 : 0) }));
+    const list = D.GALLERY.filter((g) => !S.demoReported[g.id]).map((g) => ({ ...g, hearts: g.hearts + (S.demoHearts[g.id] ? 1 : 0) }));
     return S.gallerySort === 'hot' ? list.sort((x, y) => y.hearts - x.hearts) : list;
   }
   const roomMember = () => (S.room ? [...galleryList(), ...friends()].find((m) => m.id === S.room.id) : null);
@@ -480,6 +482,7 @@ ${list.length ? `<div class="binder gingham gal">${beads('binder__beads')}<div c
   : `<div class="patch rules"><p class="small center">${S.galleryLoading ? '갤러리를 불러오는 중이에요…' : '아직 걸린 카드가 없어요. 첫 번째 공주가 되어 볼까요?'}</p></div>`}
 ${S.profile && S.profile.vis !== 'public' ? '<p class="note center">내 카드도 걸고 싶으면 내 카드 → 공개 범위 → 전체공개</p>' : ''}`);
   }
+  const REPORT_REASONS = [['name', '닉네임이 불쾌해요'], ['harass', '괴롭힘·혐오'], ['spam', '광고·도배'], ['etc', '기타']];
   function viewRoom() {
     const m = roomMember();
     if (!m) return shell(`<button class="iconbtn" data-act="roomBack" aria-label="뒤로">${A.icon('back')}</button><p class="small center">방을 찾을 수 없어요.</p>`);
@@ -496,7 +499,11 @@ ${priv ? '<p class="center small">나만보기 공주의 방은 문이 닫혀 �
 <div class="mycard">${card(m, idx, best(), 'full')}</div>
 ${!priv && m.logs ? `<div class="patch rules">${titleBlock('Stitch diary', '최근 7일 자수 기록')}${weekHTML(m.logs, m.best)}</div>` : ''}
 ${heartBtn || friendBtn ? `<div class="row">${heartBtn}${friendBtn}</div>` : ''}
-${CLOUD && isFriend ? `<button class="linkbtn" data-act="unfriend">${S.roomArm ? '한 번 더 누르면 공주단에서 내보내요' : '공주단에서 내보내기 (친구 끊기)'}</button>` : ''}`);
+${CLOUD && isFriend ? `<button class="linkbtn" data-act="unfriend">${S.roomArm ? '한 번 더 누르면 공주단에서 내보내요' : '공주단에서 내보내기 (친구 끊기)'}</button>` : ''}
+${m.me || priv ? '' : S.reportArm ? `<div class="patch rules danger"><b class="h">어떤 문제가 있나요?</b>
+<p class="small">신고하면 이 카드는 내 갤러리에서 바로 사라져요. 여러 공주가 신고하면 갤러리에서 숨겨져요. 신고한 사람은 알려지지 않아요.</p>
+<div class="row wrap">${REPORT_REASONS.map(([id, ko]) => `<button class="chip" data-act="report" data-val="${id}">${ko}</button>`).join('')}</div>
+<button class="linkbtn" data-act="reportCancel">그만두기</button></div>` : '<button class="linkbtn linkbtn--quiet" data-act="reportArm">이 카드 신고하기</button>'}`);
   }
 
   const headsOf = (f) => [...f.name.replace(/\s/g, '')].slice(0, 12);
@@ -585,6 +592,7 @@ ${mine.length ? mine.slice().reverse().map((e) => entryHTML(e, myName)).join('')
   function viewMe() {
     const m = me();
     return shell(`
+${CLOUD && S.profile.hidden ? '<div class="patch rules danger"><b class="h">갤러리에서 잠시 숨겨졌어요</b><p class="small">여러 공주의 신고가 쌓여 내 카드가 갤러리에 보이지 않아요. 친구 화면에는 그대로 보여요. 닉네임을 바꾸면 다시 걸려요.</p></div>' : ''}
 ${myStatsHTML()}
 <div class="mycard">${card(m, 4, best(), 'full')}</div>
 <p class="center small">연속 성공 3일이면 <b>SR</b>, 7일이면 티아라를 쓴 <b>UR 홀로그램</b> 카드가 돼요.</p>
@@ -597,6 +605,7 @@ ${CLOUD ? '' : `<div class="demo"><span class="label">Try it · 체험용 시간
 <div class="row"><button class="chip grow" data-act="passDays" data-val="fail">하루 지나기 (넘친 날)</button><button class="chip grow peri" data-act="passDays" data-val="ok">3일 지나기 (성공)</button></div></div>`}</div>
 ${CLOUD ? `<p class="center small">로그인 아이디 <b>@${esc(Cloud.username)}</b></p>
 <button class="linkbtn" data-act="logout">로그아웃</button>
+<p class="center small legal"><a href="terms.html" target="_blank" rel="noopener">이용약관</a> · <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
 ${S.delArm ? `<div class="patch rules danger"><b class="h">정말 탈퇴할까요?</b>
 <p class="small">계정과 모든 기록·친구·편지·하트가 지워지고 <b>되돌릴 수 없어요.</b> 확인을 위해 아이디 <b>${esc(Cloud.username)}</b>를 입력해 주세요.</p>
 <input class="field" data-field="delId" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="아이디 확인 입력">
@@ -692,7 +701,7 @@ ${S.delArm ? `<div class="patch rules danger"><b class="h">정말 탈퇴할까�
     menu: async (v) => {
       await booting;
       const out = CLOUD && !Cloud.user;
-      if (v === 'start') { if (out) go('auth', { authMode: 'signup' }); else go('onboard', { draft: S.profile ? { ...S.profile } : blankDraft() }); }
+      if (v === 'start') { if (out) go('auth', { authMode: 'signup' }); else go('onboard', { draft: S.profile ? { ...S.profile, wconsent: !!S.profile.cur } : blankDraft() }); }
       else if (v === 'continue') { if (out) go('auth', { authMode: 'login' }); else go('home'); }
       else if (v === 'roulette') go('roulette');
       else if (out) go('auth', { authMode: 'login' });
@@ -752,6 +761,20 @@ ${S.delArm ? `<div class="patch rules danger"><b class="h">정말 탈퇴할까�
         toast('공주단에서 내보냈어요');
       } catch (e) { toast('처리하지 못했어요. 잠시 후 다시 해주세요'); }
     },
+    reportArm: () => { S.reportArm = true; render(); },
+    reportCancel: () => { S.reportArm = false; render(); },
+    report: async (v) => {
+      const m = roomMember();
+      if (!m || m.me || !REPORT_REASONS.some(([id]) => id === v)) return;
+      if (!CLOUD) { S.demoReported = { ...S.demoReported, [m.id]: true }; go('gallery'); toast('신고했어요. 이 카드는 이제 내 갤러리에 안 보여요'); return; }
+      try {
+        await Cloud.report(m.id, v);
+        S.gallery = S.gallery.filter((g) => g.id !== m.id);
+        go(S.room && S.room.from === 'gallery' ? 'gallery' : 'home');
+        loadGallery();
+        toast('신고했어요. 이 카드는 이제 내 갤러리에 안 보여요');
+      } catch (e) { toast('신고하지 못했어요. 잠시 후 다시 해주세요'); }
+    },
     delArm: () => { S.delArm = true; render(); },
     delCancel: () => { S.delArm = false; render(); },
     deleteAccount: async () => {
@@ -783,6 +806,8 @@ ${S.delArm ? `<div class="patch rules danger"><b class="h">정말 탈퇴할까�
         if (pw !== val('pw2')) return toast('비밀번호 확인이 달라요');
         const age = root.querySelector('[data-field="age"]');
         if (!age || !age.checked) return toast('만 14세 이상만 가입할 수 있어요');
+        const terms = root.querySelector('[data-field="terms"]');
+        if (!terms || !terms.checked) return toast('이용약관과 개인정보처리방침에 동의해 주세요');
       }
       setBusy(true);
       try {
@@ -833,9 +858,11 @@ ${S.delArm ? `<div class="patch rules danger"><b class="h">정말 탈퇴할까�
       const d = S.draft;
       const name = d.name.trim();
       const cur = parseFloat(d.cur), goal = parseFloat(d.goal);
+      const hasW = String(d.cur || '').trim() !== '' || String(d.goal || '').trim() !== '';
       if (!name) return toast('닉네임을 지어주세요');
-      if (!(cur >= 25 && cur <= 250) || !(goal >= 25 && goal <= 250)) return toast('몸무게는 25~250kg 사이 숫자로 적어주세요');
-      S.profile = { ...d, name, cur: String(cur), goal: String(goal), created: S.profile ? S.profile.created : Date.now() };
+      if (hasW && (!(cur >= 25 && cur <= 250) || !(goal >= 25 && goal <= 250))) return toast('몸무게는 25~250kg 사이 숫자로 둘 다 적거나, 둘 다 비워 두세요');
+      if (hasW && !d.wconsent) return toast('몸무게를 쓰려면 동의 체크가 필요해요. 안 쓰려면 칸을 비워 두세요');
+      S.profile = { ...d, name, cur: hasW ? String(cur) : '', goal: hasW ? String(goal) : '', created: S.profile ? S.profile.created : Date.now() };
       save();
       syncProfile();
       go('home');
@@ -952,6 +979,7 @@ ${S.delArm ? `<div class="patch rules danger"><b class="h">정말 탈퇴할까�
       const nm = root.querySelector('.onboard__preview .pcard__name b');
       if (f === 'name' && nm) nm.innerHTML = esc(e.target.value.trim() || '이름을 지어줘요') + ' <small>(나)</small>';
     }
+    if (f === 'wconsent') S.draft = { ...S.draft, wconsent: !!e.target.checked };
     if (f === 'memo') { const c = root.querySelector('#memoCount'); if (c) c.textContent = e.target.value.length + '/80'; }
   });
 

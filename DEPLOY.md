@@ -77,3 +77,25 @@ git push -u origin main
 - **전체공개** 카드는 공주 갤러리에 걸려요. 모르는 공주끼리는 하트와 공주단 신청만 할 수 있고, 자유 글은 수락된 친구 다이어리에서만 써요 (10대 사용자 보호).
 - **회원 탈퇴**는 내 카드 화면에서 아이디를 입력해 확인하면 계정과 모든 기록·친구·편지·하트·방문 기록이 함께 지워져요.
 - 이메일은 받지 않지만, 아이디·몸무게 같은 개인정보는 받으니 **개인정보처리방침**을 두는 게 좋아요.
+
+## 운영: 신고 처리 (관리자)
+서로 다른 공주 3명이 신고하면 카드가 갤러리에서 자동으로 숨겨져요. 닉네임을 바꾸면 다시 걸려요. 직접 확인하거나 풀려면 Supabase 대시보드 → **SQL Editor**에서:
+
+```sql
+-- 신고가 많은 카드 보기
+select p.username, p.name, p.hidden, count(*) filter (where r.active) as active_reports
+from public.reports r join public.profiles p on p.id = r.target
+group by p.id order by active_reports desc;
+
+-- 숨김 풀기 (아이디로)
+update public.profiles set hidden = false where username = '아이디';
+
+-- 문제가 심한 계정 삭제 (모든 기록이 함께 지워져요)
+delete from auth.users where id = (select id from public.profiles where username = '아이디');
+```
+
+## 법적 문서
+- `privacy.html` 개인정보처리방침, `terms.html` 이용약관. 가입할 때 동의 체크가 있어요.
+- 몸무게는 건강 관련 정보일 수 있어서 **선택 항목 + 별도 동의**로 받아요.
+- 두 문서의 문의 연락처가 아직 "등록 예정"이에요. 운영자 연락처를 정해서 넣어야 해요.
+- 운영자가 쓴 초안이라 법률 검토를 받은 문서는 아니에요. 이용자가 늘면 전문가 검토를 받는 걸 권장해요.
