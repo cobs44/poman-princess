@@ -33,6 +33,8 @@ git push -u origin main
 - **글꼴**: Google Fonts에서 불러와요.
 
 ## 서버 연결: 아이디·비밀번호 가입 (Supabase)
+> **현재 상태 (2026-12-23):** 연결 완료. Supabase 프로젝트 `poman-princess`(서울, 무료 플랜)에 `schema.sql` 적용, Confirm email 끔, 비밀번호 최소 8자, Site URL은 GitHub Pages 주소. `js/config.js`에는 브라우저용 publishable 키만 들어 있어요. 아래 순서는 새로 만들 때 참고용이에요.
+
 `js/config.js`가 비어 있으면 지금처럼 **이 기기 모드**(기록이 각자 브라우저에만 저장)로 동작해요. 아래를 마치면 **서버 모드**로 바뀌어서, 아이디로 가입하고 친구를 맺고 기록·다이어리가 서버에 저장돼요.
 
 비용: Supabase 무료 플랜으로 충분해요 (월 사용자 5만 명, DB 500MB). 일주일 동안 아무도 안 쓰면 프로젝트가 일시정지되고, 대시보드에서 다시 켜면 돼요.

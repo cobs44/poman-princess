@@ -88,12 +88,16 @@ create trigger on_auth_user_created after insert on auth.users
 
 -- ============ 3. 함수 (앱이 rpc로 불러요) ============
 
-create or replace function public.are_friends(a uuid, b uuid) returns boolean
+-- 나와 그 사람이 수락된 친구인지 (다른 사람끼리의 관계는 물어볼 수 없어요)
+drop policy if exists "diary: write to friend" on public.diary; -- 옛 함수(are_friends)를 쓰던 규칙을 먼저 지워요
+drop function if exists public.are_friends(uuid, uuid);
+create or replace function public.is_my_friend(other uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.friendships f
     where f.status = 'accepted'
-      and ((f.requester = a and f.addressee = b) or (f.requester = b and f.addressee = a))
+      and ((f.requester = (select auth.uid()) and f.addressee = other)
+        or (f.requester = other and f.addressee = (select auth.uid())))
   )
 $$;
 
@@ -178,10 +182,12 @@ begin
 end $$;
 
 -- 함수 실행 권한: 아이디 확인만 로그인 전에 허용
-revoke execute on function public.are_friends(uuid, uuid), public.my_club(), public.pending_requests(),
-  public.request_friend(text), public.respond_friend(uuid, boolean), public.handle_new_user() from public, anon;
-grant execute on function public.are_friends(uuid, uuid), public.my_club(), public.pending_requests(),
+revoke execute on function public.is_my_friend(uuid), public.my_club(), public.pending_requests(),
+  public.request_friend(text), public.respond_friend(uuid, boolean) from public, anon;
+grant execute on function public.is_my_friend(uuid), public.my_club(), public.pending_requests(),
   public.request_friend(text), public.respond_friend(uuid, boolean) to authenticated;
+-- 트리거 전용 함수는 아무도 직접 부를 수 없게
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
 grant execute on function public.username_available(text) to anon, authenticated;
 
 -- ============ 4. 행 단위 권한 (RLS) ============
@@ -193,36 +199,36 @@ alter table public.diary       enable row level security;
 
 -- 프로필: 본인 것만 읽고 고쳐요. 아이디·가입일은 못 바꿔요
 drop policy if exists "profiles: read own" on public.profiles;
-create policy "profiles: read own" on public.profiles for select to authenticated using (id = auth.uid());
+create policy "profiles: read own" on public.profiles for select to authenticated using (id = (select auth.uid()));
 drop policy if exists "profiles: update own" on public.profiles;
-create policy "profiles: update own" on public.profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+create policy "profiles: update own" on public.profiles for update to authenticated using (id = (select auth.uid())) with check (id = (select auth.uid()));
 revoke insert, update, delete on public.profiles from anon, authenticated;
 grant select on public.profiles to authenticated;
 grant update (name, gender, hair, theme, vis, best, cur_kg, goal_kg) on public.profiles to authenticated;
 
 -- 기록: 본인 것만
 drop policy if exists "logs: own" on public.logs;
-create policy "logs: own" on public.logs for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy "logs: own" on public.logs for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 revoke all on public.logs from anon;
 grant select, insert, update, delete on public.logs to authenticated;
 
 -- 친구 관계: 당사자만 보고, 끊을 수 있어요. 맺는 건 request_friend / respond_friend 함수로만
 drop policy if exists "friendships: read own" on public.friendships;
-create policy "friendships: read own" on public.friendships for select to authenticated using (auth.uid() in (requester, addressee));
+create policy "friendships: read own" on public.friendships for select to authenticated using ((select auth.uid()) in (requester, addressee));
 drop policy if exists "friendships: delete own" on public.friendships;
-create policy "friendships: delete own" on public.friendships for delete to authenticated using (auth.uid() in (requester, addressee));
+create policy "friendships: delete own" on public.friendships for delete to authenticated using ((select auth.uid()) in (requester, addressee));
 revoke all on public.friendships from anon;
 revoke insert, update on public.friendships from authenticated;
 grant select, delete on public.friendships to authenticated;
 
 -- 다이어리: 쓴 사람과 받은 사람만 읽어요. 수락된 친구에게만 쓸 수 있어요
 drop policy if exists "diary: read own" on public.diary;
-create policy "diary: read own" on public.diary for select to authenticated using (auth.uid() in (author, target));
+create policy "diary: read own" on public.diary for select to authenticated using ((select auth.uid()) in (author, target));
 drop policy if exists "diary: write to friend" on public.diary;
 create policy "diary: write to friend" on public.diary for insert to authenticated
-  with check (author = auth.uid() and public.are_friends(auth.uid(), target));
+  with check (author = (select auth.uid()) and public.is_my_friend(target));
 drop policy if exists "diary: delete own" on public.diary;
-create policy "diary: delete own" on public.diary for delete to authenticated using (auth.uid() in (author, target));
+create policy "diary: delete own" on public.diary for delete to authenticated using ((select auth.uid()) in (author, target));
 revoke all on public.diary from anon;
 revoke update on public.diary from authenticated;
 grant select, insert, delete on public.diary to authenticated;

@@ -628,7 +628,10 @@ ${CLOUD ? `<p class="center small">로그인 아이디 <b>@${esc(Cloud.username)
     },
     tab: (v) => {
       go(v);
+      /* 서버 모드: 탭을 열 때 친구 소식·받은 편지를 새로 불러와요 */
       if (CLOUD && v === 'home') refreshClub(true).then(() => { if (S.screen === 'home') render(); });
+      if (CLOUD && v === 'diary') Promise.all([refreshClub(true), Cloud.diary().then((rows) => { S.diary = rows.map(diaryFrom); }).catch(() => {})])
+        .then(() => { if (S.screen === 'diary') render(); });
     },
     authMode: (v) => { S.authMode = v === 'login' ? 'login' : 'signup'; render(); },
     doAuth: async () => {

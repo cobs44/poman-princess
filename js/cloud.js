@@ -148,6 +148,10 @@
     async respondFriend(fromId, accept) { await ready(); check(await sb.rpc('respond_friend', { from_id: fromId, accept })); },
 
     /* 다이어리 */
+    async diary() {
+      await ready();
+      return check(await sb.from('diary').select('id,author,target,acro,heads,lines,created_at').order('created_at', { ascending: true }).limit(300)) || [];
+    },
     async addDiary(e) {
       await ready();
       return check(await sb.from('diary').insert({ target: e.target, acro: e.acro, heads: e.heads, lines: e.lines })
